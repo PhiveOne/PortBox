@@ -1,0 +1,4 @@
+target/
+gen/
+# PortBox's own data: global settings, library, added title screens
+data/

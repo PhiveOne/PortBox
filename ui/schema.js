@@ -1,0 +1,212 @@
+// The settings a port reads from its settings.ini (runtime/host/app_config.c), with the port's own defaults
+// (app_config_defaults, input_map_init_defaults). Global Settings and each game's settings drawer are both drawn from this.
+
+// SDL scancodes <-> KeyboardEvent.code
+const SDL_KEYS = (() => {
+  const m = {};
+  for (let i = 0; i < 26; i++) m['Key' + String.fromCharCode(65 + i)] = 4 + i;
+  for (let i = 1; i <= 9; i++) m['Digit' + i] = 29 + i;
+  m.Digit0 = 39;
+  Object.assign(m, {
+    Enter: 40, Escape: 41, Backspace: 42, Tab: 43, Space: 44, Minus: 45, Equal: 46, BracketLeft: 47, BracketRight: 48,
+    Backslash: 49, Semicolon: 51, Quote: 52, Backquote: 53, Comma: 54, Period: 55, Slash: 56, CapsLock: 57,
+    PrintScreen: 70, ScrollLock: 71, Pause: 72, Insert: 73, Home: 74, PageUp: 75, Delete: 76, End: 77, PageDown: 78,
+    ArrowRight: 79, ArrowLeft: 80, ArrowDown: 81, ArrowUp: 82, NumLock: 83, NumpadDivide: 84, NumpadMultiply: 85,
+    NumpadSubtract: 86, NumpadAdd: 87, NumpadEnter: 88, Numpad0: 98, NumpadDecimal: 99, IntlBackslash: 100,
+    ContextMenu: 101, ControlLeft: 224, ShiftLeft: 225, AltLeft: 226, MetaLeft: 227, ControlRight: 228,
+    ShiftRight: 229, AltRight: 230, MetaRight: 231,
+  });
+  for (let i = 1; i <= 12; i++) m['F' + i] = 57 + i;
+  for (let i = 1; i <= 9; i++) m['Numpad' + i] = 88 + i;
+  return m;
+})();
+const SDL_KEY_NAMES = (() => {
+  const pretty = { Enter: 'Enter', Escape: 'Esc', ArrowUp: '↑', ArrowDown: '↓', ArrowLeft: '←', ArrowRight: '→', Space: 'Space',
+    NumpadEnter: 'Keypad Enter', Backquote: '`', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/',
+    Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
+  const n = {};
+  for (const [code, sc] of Object.entries(SDL_KEYS)) {
+    n[sc] = pretty[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Keypad ')
+      .replace(/Left$/, ' (L)').replace(/Right$/, ' (R)');
+  }
+  return n;
+})();
+function keyName(v) {
+  const n = parseInt(v, 10);
+  if (!n) return 'None';
+  return SDL_KEY_NAMES[n] || 'Key ' + n;
+}
+
+// SDL_GameControllerButton numbers (Xbox names) and the W3C standard gamepad's button indices that match them.
+const PAD_BUTTONS = [
+  ['0', 'A'], ['1', 'B'], ['2', 'X'], ['3', 'Y'], ['4', 'Back / View'], ['5', 'Guide'], ['6', 'Start / Menu'],
+  ['7', 'Left stick press (L3)'], ['8', 'Right stick press (R3)'], ['9', 'LB'], ['10', 'RB'],
+  ['11', 'D-pad Up'], ['12', 'D-pad Down'], ['13', 'D-pad Left'], ['14', 'D-pad Right'], ['15', 'Share / Misc'],
+  ['16', 'Paddle 1'], ['17', 'Paddle 2'], ['18', 'Paddle 3'], ['19', 'Paddle 4'], ['20', 'Touchpad'],
+];
+const STD_TO_SDL = { 0: 'button:0', 1: 'button:1', 2: 'button:2', 3: 'button:3', 4: 'button:9', 5: 'button:10',
+  6: 'axis:4:+', 7: 'axis:5:+', 8: 'button:4', 9: 'button:6', 10: 'button:7', 11: 'button:8', 12: 'button:11',
+  13: 'button:12', 14: 'button:13', 15: 'button:14', 16: 'button:5' };
+const PAD_BINDS = [['none', 'None']]
+  .concat(PAD_BUTTONS.map(([n, l]) => ['button:' + n, l]))
+  .concat([['axis:4:+', 'LT'], ['axis:5:+', 'RT'], ['axis:0:-', 'Left stick ←'], ['axis:0:+', 'Left stick →'],
+    ['axis:1:-', 'Left stick ↑'], ['axis:1:+', 'Left stick ↓'], ['axis:2:-', 'Right stick ←'], ['axis:2:+', 'Right stick →'],
+    ['axis:3:-', 'Right stick ↑'], ['axis:3:+', 'Right stick ↓']]);
+// Hotkey buttons: a button number, none, or the Genesis ports' original shortcut.
+const SHORTCUT_BUTTONS = [['none', 'None'], ['original', 'Original shortcut']].concat(PAD_BUTTONS);
+
+const onOff = { type: 'toggle' };
+const BUTTON_LABEL = { AB: 'A + B', CD: 'C + D', BC: 'B + C', ABC: 'A + B + C', B1: 'Button 1', B2: 'Button 2', B3: 'Button 3',
+  B4: 'Button 4', B5: 'Button 5', B6: 'Button 6' };
+
+// Each machine's controls, as its runtime/host/input_map.c has them (keys: SDL scancodes; pads: SDL controller binds).
+const CPS_BUTTONS = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'Start', 'Coin', 'Up', 'Down', 'Left', 'Right'];
+const CPS_KEYS = [
+  [22, 7, 9, 8, 21, 23, 40, 34, 82, 81, 80, 79],
+  [95, 97, 89, 91, 98, 99, 88, 35, 96, 90, 92, 94],
+  [24, 18, 17, 0, 0, 0, 32, 36, 12, 14, 13, 15],
+  [6, 27, 38, 0, 0, 0, 33, 37, 10, 5, 25, 11],
+];
+const CPS_PAD = ['button:0', 'button:1', 'button:2', 'button:3', 'button:9', 'button:10', 'button:6', 'button:4',
+  'button:11', 'button:12', 'button:13', 'button:14'];
+const MACHINES = {
+  neogeo: {
+    buttons: ['A', 'B', 'C', 'D', 'Start', 'Select', 'Up', 'Down', 'Left', 'Right', 'AB', 'CD', 'BC', 'ABC'],
+    rapid: ['A', 'B', 'C', 'D'], players: 2,
+    keys: [[22, 7, 9, 10, 40, 34, 82, 81, 80, 79, 0, 0, 0, 0], [95, 97, 89, 91, 88, 35, 96, 90, 92, 94, 0, 0, 0, 0]],
+    pad: ['button:2', 'button:0', 'button:3', 'button:1', 'button:6', 'button:4', 'button:11', 'button:12', 'button:13',
+      'button:14', 'none', 'none', 'none', 'none'],
+    extra: [{ id: 'options', title: 'Neo Geo Options', rows: [
+      { s: 'dips', k: 'region', label: 'Console region', hint: 'Language, and in some games blood and rules', type: 'select', def: '0',
+        opts: [['0', 'Japan'], ['1', 'USA'], ['2', 'Europe']] },
+      { s: 'video', k: 'full_width', label: 'Show all 320 columns', hint: 'Off shows the middle 304, as a monitor does', ...onOff, def: '0' },
+    ] }],
+  },
+  nes: {
+    buttons: ['A', 'B', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B'], players: 2,
+    keys: [[7, 22, 229, 40, 82, 81, 80, 79], [97, 95, 87, 88, 96, 90, 92, 94]],
+    pad: ['button:1', 'button:0', 'button:4', 'button:6', 'button:11', 'button:12', 'button:13', 'button:14'],
+    extra: [{ id: 'options', title: 'NES Options', rows: [
+      { s: 'console', k: 'less_slowdown', label: 'Less slowdown', hint: 'More processor time a frame (MMC1, UxROM, MMC3); not the console\'s timing', ...onOff, def: '0' },
+      { s: 'console', k: 'show_overscan', label: 'Show overscan', hint: 'All 240 lines; off shows the 224 a television shows', ...onOff, def: '0' },
+    ] }],
+  },
+  cps: {
+    buttons: CPS_BUTTONS, rapid: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'], players: 4, keys: CPS_KEYS, pad: CPS_PAD,
+    playersBy: { cps3: 2 },
+    padBy: { cps3: ['button:2', 'button:3', 'button:9', 'button:0', 'button:1', 'button:10', 'button:6', 'button:4',
+      'button:11', 'button:12', 'button:13', 'button:14'] },
+    extra: [
+      { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
+        { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
+        { s: 'board', k: 'no_spinners', label: 'No spinners', hint: 'Eco Fighters only', ...onOff, def: '0' },
+      ] },
+      { id: 'cps3', title: 'CPS-3 Board', scope: 'cps3', rows: [
+        { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
+        { s: 'board', k: 'region', label: 'Region', hint: 'The game\'s language follows it', type: 'select', def: '0',
+          opts: [['0', 'The set\'s own'], ['1', 'Japan'], ['2', 'Asia'], ['3', 'Euro'], ['4', 'USA'], ['5', 'Hispanic']] },
+      ] },
+    ],
+  },
+};
+const GENERIC_MACHINE = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [] };
+function machineDef(family) { return MACHINES[family] || GENERIC_MACHINE; }
+
+function playerRows(def, n, sub) {
+  const s = 'input.p' + n;
+  const pad = (sub && def.padBy && def.padBy[sub]) || def.pad;
+  const rows = [
+    { s, k: 'device', label: 'Input device', type: 'select', def: '3',
+      opts: [['0', 'None'], ['1', 'Keyboard'], ['2', 'Controller'], ['3', 'Keyboard and controller']] },
+    { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: '25' },
+    { heading: 'Keyboard' },
+  ];
+  def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + b, label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0) }));
+  rows.push({ heading: 'Controller' });
+  def.buttons.forEach((b, i) => rows.push({ s, k: 'pad.' + b, label: BUTTON_LABEL[b] || b, type: 'padbind', def: pad[i] || 'none' }));
+  if (def.rapid.length) {
+    rows.push({ heading: 'Rapid fire' });
+    def.rapid.forEach(b => rows.push({ s, k: 'rapid.' + b, label: 'Rapid fire on ' + (BUTTON_LABEL[b] || b), ...onOff, def: '0' }));
+  }
+  return rows;
+}
+
+function hotkey(id, label, keyDef, btnDef) {
+  return [
+    { s: 'controller.states', k: id + '_key', label: label + ' — key', type: 'key', def: String(keyDef) },
+    { s: 'controller.states', k: id, label: label + ' — controller', type: 'shortcut', def: btnDef },
+  ];
+}
+
+// Settings every machine's ports share (stored unscoped in global.ini).
+const COMMON = [
+  { id: 'display', title: 'Display', rows: [
+    { s: 'video', k: 'fullscreen', label: 'Screen mode', type: 'select', def: '0',
+      opts: [['0', 'Windowed'], ['1', 'Borderless fullscreen'], ['2', 'Exclusive fullscreen']] },
+    { s: 'video', k: 'window_scale', label: 'Window scale', type: 'range', min: 1, max: 8, step: 1, unit: '×', def: '3' },
+    { s: 'video', k: 'aspect', label: 'Aspect ratio', type: 'select', def: '0', opts: [['0', 'Television 4:3'], ['1', 'Square pixels']] },
+    { s: 'video', k: 'integer_scale', label: 'Integer scaling', ...onOff, def: '0' },
+    { s: 'video', k: 'linear_filter', label: 'Smooth (bilinear) filter', ...onOff, def: '0' },
+    { s: 'video', k: 'pacing_mode', label: 'Frame pacing', type: 'select', def: 'vrr',
+      opts: [['vrr', 'VRR (G-Sync / FreeSync)'], ['vsync', 'VSync (locked to display)'], ['timer', 'Timer (no vsync)']] },
+    { s: 'video', k: 'perf_overlay', label: 'Performance overlay (F10)', ...onOff, def: '0' },
+    { s: 'video', k: 'perf_overlay_position', label: 'Overlay position', type: 'select', def: '0',
+      opts: [['0', 'Top left'], ['1', 'Top right'], ['2', 'Bottom left'], ['3', 'Bottom right']] },
+  ] },
+  { id: 'audio', title: 'Audio', rows: [
+    { s: 'audio', k: 'enabled', label: 'Sound', ...onOff, def: '1' },
+    { s: 'audio', k: 'volume', label: 'Volume', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '100' },
+    { s: 'audio', k: 'latency_ms', label: 'Audio latency', hint: 'Sound kept buffered', type: 'range', min: 20, max: 250, step: 1, unit: ' ms', def: '48' },
+  ] },
+  { id: 'hotkeys', title: 'Hotkeys & States', rows: [
+    { s: 'controller.states', k: 'enabled', label: 'Controller state shortcuts', ...onOff, def: '1' },
+    { s: 'controller.states', k: 'activation', label: 'Save / load buttons', type: 'select', def: 'direct',
+      opts: [['direct', 'Save / load the slot'], ['selector', 'Open the state browser']] },
+    { s: 'controller.states', k: 'load_hold', label: 'Hold to load', hint: '0 loads at once', type: 'range', min: 0, max: 10, step: 0.25, unit: ' s', def: '1.50', decimals: 2 },
+    ...hotkey('menu', 'ESC menu', 41, '5'),
+    ...hotkey('save', 'Save state', 0, 'original'),
+    ...hotkey('load', 'Load state', 0, 'original'),
+    ...hotkey('states', 'State browser', 64, 'original'),
+    ...hotkey('rewind', 'Rewind', 65, 'original'),
+    ...hotkey('ff', 'Fast forward', 43, 'original'),
+    ...hotkey('fullscreen', 'Fullscreen', 68, 'none'),
+  ] },
+  { id: 'rewind', title: 'Rewind', rows: [
+    { s: 'rewind', k: 'enabled', label: 'Rewind (F8)', ...onOff, def: '1' },
+    { s: 'rewind', k: 'depth', label: 'Snapshots kept', type: 'range', min: 4, max: 240, step: 1, def: '60' },
+    { s: 'rewind', k: 'interval', label: 'Frames between snapshots', type: 'range', min: 1, max: 60, step: 1, def: '6' },
+  ] },
+  { id: 'menu', title: 'Menu & Cheats', rows: [
+    { s: 'menu', k: 'dim', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
+    { s: 'menu', k: 'opacity', label: 'Menu opacity', type: 'range', min: 30, max: 100, step: 1, unit: '%', def: '90' },
+    { s: 'menu', k: 'mouse_hide', label: 'Hide mouse in fullscreen after', type: 'range', min: 1, max: 10, step: 1, unit: ' s', def: '8' },
+    { s: 'menu', k: 'cheats', label: 'Cheats', ...onOff, def: '0' },
+  ] },
+];
+
+// A machine's own categories. Each has a scope: the machine family ("cps") or one board of it ("cps2"); in global.ini its
+// keys live under "[scope/section]". sub: the game's board, to show only what applies to it (none: all, for Global Settings).
+function machineCategories(family, sub) {
+  const def = machineDef(family);
+  const cats = [];
+  const players = (sub && def.playersBy && def.playersBy[sub]) || def.players;
+  for (let n = 1; n <= players; n++) cats.push({ id: 'p' + n, title: 'Controls — Player ' + n, scope: family, rows: playerRows(def, n, sub) });
+  if (def.rapid.length) cats.push({ id: 'rapid', title: 'Rapid Fire', scope: family, rows: def.rapid.map(b => (
+    { s: 'rapid_fire', k: b, label: (BUTTON_LABEL[b] || 'Button ' + b) + ' rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' })) });
+  for (const x of def.extra) if (!sub || !x.scope || x.scope === sub) cats.push({ ...x, scope: x.scope || family });
+  return cats;
+}
+
+// Show a stored value as the control shows it.
+function displayValue(row, v) {
+  if (v === undefined || v === null || v === '') v = row.def;
+  switch (row.type) {
+    case 'toggle': return v !== '0' ? 'On' : 'Off';
+    case 'select': { const o = row.opts.find(o => o[0] === String(v)); return o ? o[1] : v; }
+    case 'key': return keyName(v);
+    case 'padbind': { const o = PAD_BINDS.find(o => o[0] === v); return o ? o[1] : v; }
+    case 'shortcut': { const o = SHORTCUT_BUTTONS.find(o => o[0] === v); return o ? o[1] : v; }
+    case 'range': return (row.decimals ? Number(v).toFixed(row.decimals) : v) + (row.unit || '');
+    default: return v;
+  }
+}

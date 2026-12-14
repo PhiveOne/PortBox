@@ -1,0 +1,803 @@
+'use strict';
+// PortBox: a tab per machine (its ports, title screens to click), each game's drawer (details and own settings) and the
+// global settings that win over every game's own (see src/main.rs for how they are applied at launch).
+
+const TAURI = window.__TAURI__;
+const $ = (sel, el = document) => el.querySelector(sel);
+const h = (tag, attrs = {}, ...kids) => {
+  const e = document.createElement(tag);
+  for (const [k, v] of Object.entries(attrs)) {
+    if (v === undefined || v === null || v === false) continue;
+    if (k === 'class') e.className = v;
+    else if (k.startsWith('on')) e.addEventListener(k.slice(2), v);
+    else if (k === 'html') e.innerHTML = v;
+    else e.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) if (kid !== null && kid !== undefined && kid !== false) e.append(kid.nodeType ? kid : document.createTextNode(kid));
+  return e;
+};
+const svg = path => { const s = document.createElementNS('http://www.w3.org/2000/svg', 'svg'); s.setAttribute('viewBox', '0 0 24 24'); s.innerHTML = `<path d="${path}"/>`; return s; };
+const ICON = {
+  play: 'M8 5v14l11-7z',
+  star: 'M12 17.27L18.18 21l-1.64-7.03L22 9.24l-7.19-.61L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21z',
+  starOutline: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
+  gear: 'M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a7.4 7.4 0 0 0-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58a7.3 7.3 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7.4 7.4 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
+  reset: 'M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
+  pad: 'M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
+  up: 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
+  down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z',
+  close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
+};
+
+// ------------------------------------------------------------------------------------------------ backend
+async function api(cmd, args = {}) {
+  if (TAURI) return TAURI.core.invoke(cmd, args);
+  return mockApi(cmd, args);
+}
+function titleUrl(g) {
+  if (!g || !g.image) return null;
+  if (!TAURI) return g.image;
+  return 'http://title.localhost/' + g.image;
+}
+
+// ------------------------------------------------------------------------------------------------ state
+const prefs = Object.assign({ tile: 280, view: null, lib: {} }, JSON.parse(localStorage.getItem('portbox.prefs') || '{}'));
+const savePrefs = () => localStorage.setItem('portbox.prefs', JSON.stringify(prefs));
+const libPrefs = () => (prefs.lib[prefs.view] ||= { groupBy: 'genre', sortBy: 'title', favOnly: false });
+let library = { machines: [], folders: [], added: [], games: [], data_dir: '' };
+let globalCfg = {};
+let visibleTiles = [];
+let focusIdx = -1;
+let drawerGame = null;
+let drawerCfg = {};
+let drawerCat = 'display';
+let capturing = null;
+
+function toast(msg, err = false) {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = 'toast show' + (err ? ' err' : '');
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => (t.className = 'toast' + (err ? ' err' : '')), err ? 5500 : 3000);
+}
+const shownMachines = () => library.machines.filter(m => !m.hidden);
+const machineName = id => (library.machines.find(m => m.id === id) || {}).name || id;
+const isMachineView = () => prefs.view && prefs.view !== 'settings';
+
+// ------------------------------------------------------------------------------------------------ tabs
+function renderTabs() {
+  const nav = $('#tabs');
+  const tabs = shownMachines().map(m => h('button', { class: 'tab', 'data-view': m.id, title: m.boards.map(b => b[1]).join(', '),
+    onclick: () => showView(m.id) }, m.name, h('span', { class: 'n' }, String(m.count))));
+  tabs.push(h('button', { class: 'tab settings-tab', 'data-view': 'settings', onclick: () => showView('settings') }, 'Global Settings'));
+  nav.replaceChildren(...tabs);
+  for (const t of nav.children) t.classList.toggle('active', t.dataset.view === prefs.view);
+}
+
+function showView(v) {
+  if (v !== 'settings' && !shownMachines().some(m => m.id === v)) v = shownMachines()[0]?.id || (library.machines.length ? 'settings' : null);
+  prefs.view = v; savePrefs();
+  for (const t of document.querySelectorAll('.tab')) t.classList.toggle('active', t.dataset.view === v);
+  $('#view-library').classList.toggle('active', v !== 'settings');
+  $('#view-settings').classList.toggle('active', v === 'settings');
+  if (v === 'settings') { closeDrawer(); renderSettings(); }
+  else { syncLibTools(); $('#library-scroll').scrollTop = 0; renderLibrary(); }
+}
+
+// ------------------------------------------------------------------------------------------------ library
+const GROUPS = {
+  none: { key: () => 'All Games' },
+  genre: { key: g => g.genre || 'Other' },
+  year: { key: g => g.year || 'Unknown year' },
+  decade: { key: g => /^\d{4}$/.test(g.year) ? g.year.slice(0, 3) + '0s' : 'Unknown' },
+  series: { key: g => g.series || 'Standalone', last: 'Standalone' },
+  developer: { key: g => g.developer || 'Unknown' },
+  letter: { key: g => { const c = g.title.replace(/^The /i, '')[0].toUpperCase(); return /[A-Z]/.test(c) ? c : '#'; } },
+  favorite: { key: g => g.favorite ? 'Favorites' : 'Other Games', first: 'Favorites' },
+  machine: { key: g => g.board_name || 'Unknown' },
+};
+const SORTS = {
+  title: (a, b) => sortTitle(a).localeCompare(sortTitle(b)),
+  year: (a, b) => (a.year || '9999').localeCompare(b.year || '9999') || SORTS.title(a, b),
+  recent: (a, b) => (b.last_played || 0) - (a.last_played || 0) || SORTS.title(a, b),
+  most: (a, b) => (b.play_count || 0) - (a.play_count || 0) || SORTS.title(a, b),
+  machine: (a, b) => (a.board || '').localeCompare(b.board || '') || SORTS.title(a, b),
+};
+function sortTitle(g) { return g.title.replace(/^The /i, '').toLowerCase(); }
+// "Machine" (CPS-1 / CPS-2 / CPS-3) is offered for the Capcom machines only, for now.
+const machineOptionFor = view => view === 'cps';
+
+function syncLibTools() {
+  const lp = libPrefs();
+  const offer = machineOptionFor(prefs.view);
+  for (const o of document.querySelectorAll('.machine-opt')) o.hidden = !offer;
+  if (!offer && lp.groupBy === 'machine') lp.groupBy = 'genre';
+  if (!offer && lp.sortBy === 'machine') lp.sortBy = 'title';
+  $('#group-by').value = lp.groupBy;
+  $('#sort-by').value = lp.sortBy;
+  $('#btn-fav-only').classList.toggle('on', lp.favOnly);
+}
+
+function filteredGames() {
+  const q = $('#search').value.trim().toLowerCase();
+  const lp = libPrefs();
+  return library.games.filter(g => {
+    if (g.family !== prefs.view) return false;
+    if (lp.favOnly && !g.favorite) return false;
+    if (!q) return true;
+    return [g.title, g.full_title, g.developer, g.genre, g.series, g.year, g.set, g.board_name].some(s => (s || '').toLowerCase().includes(q));
+  });
+}
+
+function renderLibrary() {
+  const root = $('#groups');
+  const empty = $('#empty');
+  if (!library.machines.length) {
+    root.replaceChildren(welcome());
+    empty.classList.add('hidden');
+    $('#lib-title').replaceChildren('Welcome');
+    visibleTiles = [];
+    return;
+  }
+  const lp = libPrefs();
+  const games = filteredGames().sort(SORTS[lp.sortBy] || SORTS.title);
+  const mode = GROUPS[lp.groupBy] || GROUPS.none;
+  const groups = new Map();
+  for (const g of games) {
+    const k = mode.key(g);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(g);
+  }
+  const names = [...groups.keys()].sort((a, b) => {
+    if (a === mode.last || b === mode.first) return 1;
+    if (b === mode.last || a === mode.first) return -1;
+    if (a === '#') return -1;
+    if (b === '#') return 1;
+    return a.localeCompare(b, undefined, { numeric: true });
+  });
+  const keep = visibleTiles[focusIdx]?.dataset.id;
+  root.replaceChildren();
+  for (const name of names) {
+    const list = groups.get(name);
+    root.append(h('section', { class: 'group', 'data-name': lp.groupBy === 'none' ? 'All Games' : name, 'data-count': list.length },
+      h('h2', { class: 'section-title group-head' }, name, h('span', { class: 'count' }, String(list.length))),
+      h('div', { class: 'grid' }, list.map(tile))));
+  }
+  visibleTiles = [...root.querySelectorAll('.tile')];
+  focusIdx = keep ? visibleTiles.findIndex(t => t.dataset.id === keep) : -1;
+  if (focusIdx >= 0) visibleTiles[focusIdx].classList.add('focus');
+  empty.textContent = 'No game matches.';
+  empty.classList.toggle('hidden', games.length > 0);
+  updateHeadTitle();
+}
+
+function welcome() {
+  return h('div', { class: 'welcome' },
+    h('h2', {}, 'Welcome to PortBox'),
+    h('div', {}, 'Add a folder of ports — a recompiler project, its .local\\ports, or a folder of cleaned ports — and its games are ' +
+      'sorted into machines by their programs (NeoGeoPort.exe, NesPort.exe, CPS2Port.exe…). A single game folder works too. ' +
+      'You can also drop folders on this window.'),
+    h('button', { class: 'btn primary', onclick: addByPicker }, 'Add ports or a game…'));
+}
+
+function tile(g) {
+  const lp = libPrefs();
+  const img = g.image ? h('img', { src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' }) : h('div', { class: 'noshot' }, g.title);
+  const second = lp.groupBy === 'genre' ? g.developer : g.genre;
+  const meta = [g.year, prefs.view === 'cps' && lp.groupBy !== 'machine' ? g.board_name : null, second].filter(Boolean).join(' · ');
+  const el = h('div', { class: 'tile', 'data-id': g.id, tabindex: '-1', title: g.full_title },
+    h('div', { class: 'shot' }, img,
+      h('div', { class: 'badges' },
+        g.running && h('span', { class: 'badge run' }, 'Running'),
+        g.favorite && h('span', { class: 'badge fav' }, svg(ICON.star))),
+      h('div', { class: 'play' }, h('span', {}, svg(ICON.play))),
+      h('div', { class: 'corner' },
+        h('button', { title: g.favorite ? 'Remove from favorites' : 'Add to favorites', onclick: e => { e.stopPropagation(); toggleFav(g); } },
+          svg(g.favorite ? ICON.star : ICON.starOutline)),
+        h('button', { title: 'Details and game settings', onclick: e => { e.stopPropagation(); openDrawer(g); } }, svg(ICON.gear)))),
+    h('div', { class: 'cap' }, h('div', { class: 'name' }, g.title), h('div', { class: 'meta' }, meta || '\u00a0')));
+  el.addEventListener('click', () => launch(g));
+  el.addEventListener('contextmenu', e => { e.preventDefault(); openDrawer(g); });
+  el.addEventListener('mouseenter', () => setFocus(visibleTiles.indexOf(el), false));
+  return el;
+}
+
+// The header line names the group at the top of the scroll, where the example puts "GAMES & APPS".
+function updateHeadTitle() {
+  if (!library.machines.length) return;
+  const scroller = $('#library-scroll');
+  const groups = [...document.querySelectorAll('#groups .group')];
+  let cur = groups[0];
+  const top = scroller.getBoundingClientRect().top + 8;
+  for (const g of groups) if (g.getBoundingClientRect().top <= top) cur = g;
+  $('#lib-title').replaceChildren(cur ? cur.dataset.name : 'Games', h('span', { class: 'count' }, cur ? cur.dataset.count : '0'));
+}
+
+async function loadLibrary() {
+  try { library = await api('library'); }
+  catch (e) { toast(String(e), true); }
+  renderTabs();
+  if (!prefs.view || (prefs.view !== 'settings' && !shownMachines().some(m => m.id === prefs.view))) showView(null);
+  else if (prefs.view === 'settings') renderSettings(true);
+  else renderLibrary();
+  if (drawerGame) {
+    const g = library.games.find(x => x.id === drawerGame.id);
+    if (g) { drawerGame = g; fillDrawerHead(); } else closeDrawer();
+  }
+}
+
+async function launch(g) {
+  if (g.running) return toast(`${g.title} is already running.`);
+  const el = visibleTiles.find(t => t.dataset.id === g.id);
+  el?.classList.add('launching');
+  try { await api('launch', { id: g.id }); toast(`Starting ${g.title}…`); }
+  catch (e) { toast(String(e), true); }
+  setTimeout(() => el?.classList.remove('launching'), 1500);
+  loadLibrary();
+}
+
+async function toggleFav(g) {
+  try {
+    g.favorite = await api('toggle_favorite', { id: g.id });
+    renderLibrary();
+    if (drawerGame && drawerGame.id === g.id) fillDrawerHead();
+  } catch (e) { toast(String(e), true); }
+}
+
+// ------------------------------------------------------------------------------------------------ adding games and folders
+async function addPaths(paths) {
+  const before = new Set(library.games.map(g => g.id));
+  for (const p of paths) {
+    try {
+      const r = await api('add_path', { path: p });
+      const parts = Object.entries(r.counts).map(([id, n]) => `${n} ${r.names[id] || id}`);
+      toast(r.kind === 'game' ? `Added a game for ${parts[0].replace(/^1 /, '')}.` : `Added a ports folder: ${parts.join(', ')}.`);
+    } catch (e) { toast(String(e), true); }
+  }
+  await loadLibrary();
+  const fresh = library.games.filter(g => !before.has(g.id));
+  if (fresh.length && prefs.view !== 'settings' && !fresh.some(g => g.family === prefs.view)) showView(fresh[0].family);
+}
+async function addByPicker() {
+  const p = await api('pick_folder', { title: 'Choose a game folder, or a folder of ports' });
+  if (p) addPaths([p]);
+}
+
+// ------------------------------------------------------------------------------------------------ keyboard + controller navigation
+function setFocus(i, scroll = true) {
+  if (i < 0 || i >= visibleTiles.length) return;
+  visibleTiles[focusIdx]?.classList.remove('focus');
+  focusIdx = i;
+  const el = visibleTiles[i];
+  el.classList.add('focus');
+  if (scroll) el.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+}
+function moveFocus(dx, dy) {
+  if (!visibleTiles.length) return;
+  if (focusIdx < 0) return setFocus(0);
+  const r0 = visibleTiles[focusIdx].getBoundingClientRect();
+  const cx = r0.left + r0.width / 2, cy = r0.top + r0.height / 2;
+  let best = -1, bestScore = Infinity;
+  visibleTiles.forEach((t, i) => {
+    if (i === focusIdx) return;
+    const r = t.getBoundingClientRect();
+    const x = r.left + r.width / 2 - cx, y = r.top + r.height / 2 - cy;
+    const along = dx ? x * dx : y * dy;
+    const across = dx ? Math.abs(y) : Math.abs(x);
+    if (along <= 4) return;
+    const score = along + across * 3;
+    if (score < bestScore) { bestScore = score; best = i; }
+  });
+  if (best >= 0) setFocus(best);
+}
+function cycleTab(dir) {
+  const views = shownMachines().map(m => m.id).concat('settings');
+  const i = views.indexOf(prefs.view);
+  showView(views[(i + dir + views.length) % views.length]);
+}
+function navAction(a) {
+  if (capturing) return;
+  const drawerOpen = $('#drawer').classList.contains('open');
+  if (a === 'back') { if (drawerOpen) closeDrawer(); return; }
+  if (a === 'prevTab') return cycleTab(-1);
+  if (a === 'nextTab') return cycleTab(1);
+  if (!isMachineView() || drawerOpen) {
+    if (drawerOpen && a === 'accept') $('#d-play').click();
+    return;
+  }
+  const g = () => library.games.find(x => x.id === visibleTiles[focusIdx]?.dataset.id);
+  switch (a) {
+    case 'left': moveFocus(-1, 0); break;
+    case 'right': moveFocus(1, 0); break;
+    case 'up': moveFocus(0, -1); break;
+    case 'down': moveFocus(0, 1); break;
+    case 'accept': if (g()) launch(g()); else setFocus(0); break;
+    case 'details': if (g()) openDrawer(g()); break;
+    case 'fav': if (g()) toggleFav(g()); break;
+  }
+}
+document.addEventListener('keydown', e => {
+  if (capturing) return;
+  const typing = e.target.matches('input[type=search], input[type=text], select');
+  if (e.key === 'Escape') { navAction('back'); return; }
+  if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!isMachineView()) cycleTab(1); $('#search').focus(); return; }
+  if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }
+  if (typing) { if (e.key === 'ArrowDown' && e.target.id === 'search') { e.target.blur(); setFocus(0); e.preventDefault(); } return; }
+  const map = { ArrowLeft: 'left', ArrowRight: 'right', ArrowUp: 'up', ArrowDown: 'down', Enter: 'accept', i: 'details', f: 'fav' };
+  if (map[e.key]) { e.preventDefault(); navAction(map[e.key]); }
+});
+
+// Controller: d-pad / left stick move, A plays, Y details, X favorite, B back, LB/RB switch tabs. Only while this
+// window has the focus and no game runs, so playing a game never drives PortBox behind it.
+const padState = { held: {}, next: {} };
+function pollPads(t) {
+  requestAnimationFrame(pollPads);
+  if (!document.hasFocus() || library.games.some(g => g.running)) { padState.held = {}; return; }
+  const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
+  const now = {};
+  for (const p of pads) {
+    const b = i => p.buttons[i]?.pressed;
+    const ax = p.axes[0] || 0, ay = p.axes[1] || 0;
+    if (b(14) || ax < -0.6) now.left = 1;
+    if (b(15) || ax > 0.6) now.right = 1;
+    if (b(12) || ay < -0.6) now.up = 1;
+    if (b(13) || ay > 0.6) now.down = 1;
+    if (b(0)) now.accept = 1;
+    if (b(1)) now.back = 1;
+    if (b(2)) now.fav = 1;
+    if (b(3)) now.details = 1;
+    if (b(4)) now.prevTab = 1;
+    if (b(5)) now.nextTab = 1;
+  }
+  for (const a of Object.keys(now)) {
+    const repeat = ['left', 'right', 'up', 'down'].includes(a);
+    if (!padState.held[a]) { navAction(a); padState.next[a] = t + 380; }
+    else if (repeat && t >= padState.next[a]) { navAction(a); padState.next[a] = t + 110; }
+  }
+  padState.held = now;
+}
+requestAnimationFrame(pollPads);
+
+// ------------------------------------------------------------------------------------------------ settings rows
+// ctx: { mode: 'global' | 'game', get(s,k), set(s,k,value|null), global(s,k) }
+function settingRow(row, ctx) {
+  if (row.heading) return h('div', { class: 'row heading' }, row.heading);
+  const own = ctx.get(row.s, row.k);
+  const glob = ctx.mode === 'game' ? ctx.global(row.s, row.k) : undefined;
+  const locked = glob !== undefined;
+  const unset = ctx.mode === 'global' ? own === undefined : false;
+  const value = locked ? glob : own !== undefined ? own : row.def;
+  const set = v => ctx.set(row.s, row.k, v);
+  let control;
+  switch (row.type) {
+    case 'toggle': {
+      const on = value !== '0' && value !== 0;
+      control = h('button', { class: 'switch' + (on ? ' on' : ''), onclick: () => set(on ? '0' : '1') });
+      break;
+    }
+    case 'select':
+      control = selectOf(row.opts, value, set);
+      break;
+    case 'range': {
+      const out = h('output', {}, displayValue(row, value));
+      const inp = h('input', { type: 'range', min: row.min, max: row.max, step: row.step, value });
+      inp.addEventListener('input', () => (out.textContent = displayValue(row, inp.value)));
+      inp.addEventListener('change', () => set(row.decimals ? Number(inp.value).toFixed(row.decimals) : inp.value));
+      control = h('div', { class: 'rng' }, inp, out);
+      break;
+    }
+    case 'key':
+      control = h('button', { class: 'bind', onclick: () => captureKey(row, set) }, keyName(value));
+      break;
+    case 'padbind':
+      control = h('div', { class: 'rng' }, selectOf(PAD_BINDS, value, set),
+        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v), false) }, svg(ICON.pad)));
+      break;
+    case 'shortcut':
+      control = h('div', { class: 'rng' }, selectOf(SHORTCUT_BUTTONS, value, set),
+        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, svg(ICON.pad)));
+      break;
+  }
+  let state = null;
+  if (ctx.mode === 'global' && unset) state = h('span', { class: 'state game', title: 'Each game uses its own setting' }, 'Game setting');
+  if (locked) state = h('span', { class: 'state global', title: 'Global Settings decide this for every game' }, 'Global');
+  const canReset = ctx.mode === 'global' ? !unset : (!locked && own !== undefined && String(own) !== String(row.def));
+  const reset = h('button', { class: 'reset', title: ctx.mode === 'global' ? 'Back to each game\'s own setting' : 'Back to the default',
+    style: canReset ? '' : 'visibility:hidden', onclick: () => set(null) }, svg(ICON.reset));
+  return h('div', { class: 'row' + (unset ? ' unset' : '') + (locked ? ' locked' : '') },
+    h('div', { class: 'lbl' }, h('div', { class: 't' }, row.label), row.hint && h('div', { class: 'h' }, row.hint)),
+    h('div', { class: 'ctl' }, state, control, reset));
+}
+function selectOf(opts, value, set) {
+  const s = h('select', {}, opts.map(([v, l]) => h('option', { value: v }, l)));
+  if (!opts.some(o => o[0] === String(value))) s.append(h('option', { value }, String(value)));
+  s.value = String(value);
+  s.addEventListener('change', () => set(s.value));
+  return s;
+}
+
+function captureKey(row, set) {
+  const box = $('#capture');
+  $('.capture-title', box).textContent = `Press a key for ${row.label}`;
+  $('.capture-hint', box).textContent = 'Esc cancels · Backspace clears';
+  box.classList.remove('hidden');
+  capturing = e => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (e.code === 'Escape') return done();
+    if (e.code === 'Backspace') { done(); return set('0'); }
+    const sc = SDL_KEYS[e.code];
+    if (!sc) { $('.capture-hint', box).textContent = `${e.code} is not a key the ports know. Try another.`; return; }
+    done();
+    set(String(sc));
+  };
+  const done = () => { box.classList.add('hidden'); window.removeEventListener('keydown', capturing, true); capturing = null; };
+  window.addEventListener('keydown', capturing, true);
+}
+
+function capturePad(row, set, buttonsOnly) {
+  const box = $('#capture');
+  $('.capture-title', box).textContent = `Press a controller button for ${row.label}`;
+  $('.capture-hint', box).textContent = 'Esc cancels';
+  box.classList.remove('hidden');
+  const before = new Set();
+  let first = true;
+  const keyCancel = e => { if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
+  const done = () => { box.classList.add('hidden'); window.removeEventListener('keydown', keyCancel, true); capturing = null; };
+  capturing = keyCancel;
+  window.addEventListener('keydown', keyCancel, true);
+  const tick = () => {
+    if (!capturing) return;
+    const pads = [...(navigator.getGamepads?.() || [])].filter(Boolean);
+    for (const p of pads) {
+      p.buttons.forEach((b, i) => {
+        const id = p.index + ':' + i;
+        if (first) { if (b.pressed) before.add(id); return; }
+        if (!b.pressed) { before.delete(id); return; }
+        if (before.has(id) || !capturing) return;
+        const v = STD_TO_SDL[i];
+        if (!v || (buttonsOnly && !v.startsWith('button:'))) return;
+        done();
+        set(v);
+      });
+    }
+    first = false;
+    requestAnimationFrame(tick);
+  };
+  if (!navigator.getGamepads || ![...navigator.getGamepads()].some(Boolean))
+    $('.capture-hint', box).textContent = 'No controller seen yet: press any button on it. Esc cancels';
+  requestAnimationFrame(tick);
+}
+
+// ------------------------------------------------------------------------------------------------ global settings page
+// A category's keys live in global.ini under its scope: none (every machine), a machine ("cps") or a board ("cps2").
+const scoped = (scope, s) => scope ? scope + '/' + s : s;
+let saveTimer = null;
+function globalCtx(scope) {
+  return {
+    mode: 'global',
+    get: (s, k) => globalCfg[scoped(scope, s)]?.[k],
+    set: (s, k, v) => {
+      const sec = scoped(scope, s);
+      if (v === null) { if (globalCfg[sec]) delete globalCfg[sec][k]; }
+      else (globalCfg[sec] ||= {})[k] = String(v);
+      renderSettings(true);
+      clearTimeout(saveTimer);
+      saveTimer = setTimeout(saveGlobal, 250);
+    },
+  };
+}
+async function saveGlobal() {
+  try { await api('set_global', { values: globalCfg }); }
+  catch (e) { toast('Could not save Global Settings: ' + e, true); }
+}
+function setCount(cat) { return cat.rows.filter(r => r.s && globalCfg[scoped(cat.scope, r.s)]?.[r.k] !== undefined).length; }
+function clearCat(cat) { for (const r of cat.rows) if (r.s && globalCfg[scoped(cat.scope, r.s)]) delete globalCfg[scoped(cat.scope, r.s)][r.k]; }
+
+// Sections of the settings page: every machine's shared settings, then each machine's own, then the launcher.
+function settingsSections() {
+  const out = [{ id: 'all', title: 'All Machines', cats: COMMON.map(c => ({ ...c, scope: '' })) }];
+  for (const m of library.machines) {
+    const cats = machineCategories(m.id, null).filter(c => !c.scope || c.scope === m.id || m.boards.some(b => b[0] === c.scope));
+    if (cats.length) out.push({ id: m.id, title: m.name, cats });
+  }
+  return out;
+}
+
+function renderSettings(keepScroll = false) {
+  const scroller = $('#settings-scroll');
+  const y = scroller.scrollTop;
+  const sections = settingsSections();
+  const nav = $('#snav');
+  nav.replaceChildren(h('div', { class: 'snav-title' }, 'Global Settings'));
+  for (const sec of sections) {
+    nav.append(h('div', { class: 'snav-group' }, sec.title));
+    for (const cat of sec.cats) {
+      const n = setCount(cat);
+      const id = `card-${sec.id}-${cat.id}`;
+      nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) },
+        cat.title, n ? h('span', { class: 'n', title: `${n} set globally` }, String(n)) : null));
+    }
+  }
+  nav.append(h('div', { class: 'snav-group' }, 'PortBox'));
+  for (const [id, t] of [['card-launcher-folders', 'Ports & Games'], ['card-launcher-tabs', 'Machine Tabs']])
+    nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) }, t));
+
+  const total = sections.reduce((a, s) => a + s.cats.reduce((b, c) => b + setCount(c), 0), 0);
+  const panel = $('#spanel');
+  const cards = [h('div', { class: 'card' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'How settings apply'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn small', disabled: total ? null : true,
+        onclick: () => { if (confirm('Clear every global setting? Each game then uses its own settings again.')) { globalCfg = {}; renderSettings(true); saveGlobal(); } } },
+        'Use game settings for all'))),
+    h('div', { class: 'intro', html:
+      'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports; ' +
+      'a machine\'s own (controls, options) reach only its ports. A setting left on <b>Game setting</b> lets each game use its own ' +
+      '(the one in its ESC menu, or in its <b>⚙</b> panel in the library).' +
+      `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now.` : 'Nothing is set globally yet: each game uses its own settings.'}` }))];
+  for (const sec of sections) {
+    for (const cat of sec.cats) {
+      const ctx = globalCtx(cat.scope);
+      const n = setCount(cat);
+      cards.push(h('div', { class: 'card', id: `card-${sec.id}-${cat.id}` },
+        h('div', { class: 'card-head' }, h('h3', {}, sec.id === 'all' ? cat.title : `${sec.title} — ${cat.title}`),
+          h('div', { class: 'actions' }, n ? h('button', { class: 'btn small', onclick: () => { clearCat(cat); renderSettings(true); saveGlobal(); } }, 'Use game settings') : null)),
+        h('div', { class: 'card-body' }, cat.rows.map(r => settingRow(r, ctx)))));
+    }
+  }
+  cards.push(foldersCard(), tabsCard());
+  panel.replaceChildren(...cards);
+  if (keepScroll) scroller.scrollTop = y;
+  updateSettingsNav();
+}
+
+function machineTags(counts) {
+  return Object.entries(counts).map(([id, n]) => h('span', { class: 'tag' }, h('b', {}, String(n)), ' ' + machineName(id)));
+}
+function foldersCard() {
+  const rows = library.folders.map(f => h('div', { class: 'list-row' },
+    h('div', { class: 'grow' }, h('div', { class: 'path' + (f.found ? '' : ' missing'), title: f.path }, f.path),
+      h('div', { class: 'sub' }, f.found ? (Object.keys(f.counts).length ? '' : 'No ports in it') : 'Not found')),
+    ...machineTags(f.counts),
+    h('button', { class: 'reset', title: 'Open', onclick: () => api('open_folder', { path: f.path }).catch(e => toast(String(e), true)) }, svg('M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2h-8l-2-2z')),
+    h('button', { class: 'reset', title: 'Remove from PortBox (the folder stays)', onclick: () => removePath(f.path) }, svg(ICON.close))));
+  const added = library.added.map(p => {
+    const g = library.games.find(x => x.added && x.dir.toLowerCase() === p.toLowerCase());
+    return h('div', { class: 'list-row' },
+      h('div', { class: 'grow' }, h('div', { class: 'path', title: p }, g ? g.title : p), h('div', { class: 'sub' }, g ? p : 'Not found')),
+      g ? h('span', { class: 'tag' }, machineName(g.family)) : null,
+      h('button', { class: 'reset', title: 'Remove from PortBox (the folder stays)', onclick: () => removePath(p) }, svg(ICON.close)));
+  });
+  return h('div', { class: 'card', id: 'card-launcher-folders' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'Ports & Games'),
+      h('div', { class: 'actions' }, h('button', { class: 'btn small primary', onclick: addByPicker }, 'Add…'))),
+    h('div', { class: 'intro' }, 'Ports folders are searched for ports, and each port goes to its machine\'s tab by its program ' +
+      '(NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS). A recompiler project, its ' +
+      '.local\\ports, a folder of ports cleaned by Clean-Ports.ps1, or a folder of machine folders all work. A game folder is added ' +
+      'on its own. Dropping folders on the window adds them too.'),
+    h('div', { class: 'card-body' },
+      h('div', { class: 'row heading' }, 'Ports folders'),
+      rows.length ? rows : h('div', { class: 'list-row sub' }, 'None yet.'),
+      h('div', { class: 'row heading' }, 'Games added on their own'),
+      added.length ? added : h('div', { class: 'list-row sub' }, 'None.'),
+      h('div', { class: 'row heading' }, 'Data'),
+      h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 'path' }, library.data_dir),
+        h('div', { class: 'sub' }, 'global.ini, favorites and play times, title screens you chose')),
+        h('button', { class: 'btn small', onclick: () => api('open_folder', {}).catch(e => toast(String(e), true)) }, 'Open'))));
+}
+async function removePath(p) {
+  try { await api('remove_path', { path: p }); await loadLibrary(); toast('Removed from PortBox. Nothing was deleted.'); }
+  catch (e) { toast(String(e), true); }
+}
+
+function tabsCard() {
+  const ms = library.machines;
+  const save = async (order, hidden) => {
+    try { await api('set_tabs', { order, hidden }); await loadLibrary(); renderSettings(true); }
+    catch (e) { toast(String(e), true); }
+  };
+  const order = ms.map(m => m.id);
+  const hidden = ms.filter(m => m.hidden).map(m => m.id);
+  const move = (i, d) => { const o = order.slice(); [o[i], o[i + d]] = [o[i + d], o[i]]; save(o, hidden); };
+  return h('div', { class: 'card', id: 'card-launcher-tabs' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'Machine Tabs')),
+    h('div', { class: 'intro' }, 'The order of the machines along the top. Global Settings stays last.'),
+    h('div', { class: 'card-body' }, ms.length ? ms.map((m, i) => h('div', { class: 'list-row' },
+      h('div', { class: 'order-btns' },
+        h('button', { title: 'Move left', disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, svg(ICON.up)),
+        h('button', { title: 'Move right', disabled: i === ms.length - 1 ? true : null, onclick: () => move(i, 1) }, svg(ICON.down))),
+      h('div', { class: 'grow' }, h('div', {}, m.name), h('div', { class: 'sub' }, `${m.count} games · ${m.boards.map(b => b[1]).join(', ')}`)),
+      h('span', { class: 'sub' }, m.hidden ? 'Hidden' : 'Shown'),
+      h('button', { class: 'switch' + (m.hidden ? '' : ' on'), title: 'Show this tab',
+        onclick: () => save(order, m.hidden ? hidden.filter(x => x !== m.id) : hidden.concat(m.id)) })))
+      : h('div', { class: 'list-row sub' }, 'No machines yet: add a ports folder.')));
+}
+
+function updateSettingsNav() {
+  const scroller = $('#settings-scroll');
+  const top = scroller.getBoundingClientRect().top + 40;
+  let cur = null;
+  for (const c of scroller.querySelectorAll('.card[id]')) if (c.getBoundingClientRect().top <= top) cur = c.id;
+  for (const b of document.querySelectorAll('#snav button')) b.classList.toggle('active', b.dataset.card === cur);
+}
+
+// ------------------------------------------------------------------------------------------------ game drawer
+function ago(ts) {
+  if (!ts) return 'Never';
+  const s = Date.now() / 1000 - ts;
+  if (s < 90) return 'Just now';
+  if (s < 3600) return Math.round(s / 60) + ' min ago';
+  if (s < 86400) return Math.round(s / 3600) + ' h ago';
+  if (s < 86400 * 30) return Math.round(s / 86400) + ' days ago';
+  return new Date(ts * 1000).toLocaleDateString();
+}
+function playtime(s) {
+  if (!s) return '—';
+  const hrs = Math.floor(s / 3600), m = Math.round((s % 3600) / 60);
+  return hrs ? `${hrs} h ${m} min` : `${Math.max(1, m)} min`;
+}
+
+function drawerCats(g) {
+  return COMMON.map(c => ({ ...c, scope: '' })).concat(machineCategories(g.family, g.board));
+}
+function fillDrawerHead() {
+  const g = drawerGame;
+  $('#d-img').src = titleUrl(g) || '';
+  $('#d-title').textContent = g.title;
+  $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : g.developer;
+  const chip = (k, v) => v ? h('span', { class: 'chip' }, k + ' ', h('b', {}, String(v))) : null;
+  $('#d-chips').replaceChildren(...[chip('Machine', g.board_name), chip('Year', g.year), chip('Developer', g.developer), chip('Genre', g.genre),
+    chip('Series', g.series), chip('Set', g.set)].filter(Boolean));
+  const play = $('#d-play');
+  play.disabled = g.running;
+  play.lastChild.textContent = g.running ? 'Running' : 'Play';
+  $('#d-fav').replaceChildren(svg(g.favorite ? ICON.star : ICON.starOutline), g.favorite ? 'Favorite' : 'Add to favorites');
+  $('#d-stats').replaceChildren(
+    h('div', {}, 'Played', h('b', {}, String(g.play_count || 0) + (g.play_count === 1 ? ' time' : ' times'))),
+    h('div', {}, 'Last played', h('b', {}, ago(g.last_played))),
+    h('div', {}, 'Play time', h('b', {}, playtime(g.playtime_secs))));
+}
+
+async function openDrawer(g) {
+  drawerGame = g;
+  fillDrawerHead();
+  try { drawerCfg = await api('get_game_settings', { id: g.id }); }
+  catch (e) { drawerCfg = {}; toast(String(e), true); }
+  if (!drawerCats(g).some(c => c.id === drawerCat)) drawerCat = 'display';
+  renderDrawerSettings();
+  $('#drawer').classList.add('open');
+  $('#drawer-veil').classList.add('open');
+  $('#drawer').setAttribute('aria-hidden', 'false');
+  $('.drawer-body').scrollTop = 0;
+}
+function closeDrawer() {
+  $('#drawer').classList.remove('open');
+  $('#drawer-veil').classList.remove('open');
+  $('#drawer').setAttribute('aria-hidden', 'true');
+  drawerGame = null;
+}
+function renderDrawerSettings() {
+  const g = drawerGame;
+  const cats = drawerCats(g);
+  $('#d-cats').replaceChildren(...cats.map(c => h('button', { class: c.id === drawerCat ? 'active' : '',
+    onclick: () => { drawerCat = c.id; renderDrawerSettings(); } }, c.title.replace('Controls — ', ''))));
+  const cat = cats.find(c => c.id === drawerCat) || cats[0];
+  const ctx = {
+    mode: 'game',
+    get: (s, k) => drawerCfg[s]?.[k],
+    global: (s, k) => globalCfg[scoped(cat.scope, s)]?.[k],
+    set: async (s, k, v) => {
+      try {
+        await api('set_game_settings', { id: g.id, values: { [s]: { [k]: v === null ? '' : String(v) } } });
+        if (v === null) { if (drawerCfg[s]) delete drawerCfg[s][k]; } else (drawerCfg[s] ||= {})[k] = String(v);
+        renderDrawerSettings();
+      } catch (e) { toast(String(e), true); }
+    },
+  };
+  $('#d-settings').replaceChildren(h('div', { class: 'card' }, h('div', { class: 'card-body' }, cat.rows.map(r => settingRow(r, ctx)))));
+}
+
+// ------------------------------------------------------------------------------------------------ wiring
+function wire() {
+  $('#tile-size').value = prefs.tile;
+  document.documentElement.style.setProperty('--tile', prefs.tile + 'px');
+  $('#group-by').addEventListener('change', e => { libPrefs().groupBy = e.target.value; savePrefs(); $('#library-scroll').scrollTop = 0; renderLibrary(); });
+  $('#sort-by').addEventListener('change', e => { libPrefs().sortBy = e.target.value; savePrefs(); renderLibrary(); });
+  $('#search').addEventListener('input', () => { $('#library-scroll').scrollTop = 0; renderLibrary(); });
+  $('#btn-fav-only').addEventListener('click', e => { const lp = libPrefs(); lp.favOnly = !lp.favOnly; savePrefs(); e.currentTarget.classList.toggle('on', lp.favOnly); renderLibrary(); });
+  $('#tile-size').addEventListener('input', e => { prefs.tile = +e.target.value; savePrefs(); document.documentElement.style.setProperty('--tile', prefs.tile + 'px'); updateHeadTitle(); });
+  $('#library-scroll').addEventListener('scroll', updateHeadTitle, { passive: true });
+  $('#settings-scroll').addEventListener('scroll', updateSettingsNav, { passive: true });
+  $('#btn-refresh').addEventListener('click', async () => { await loadLibrary(); toast(`${library.games.length} games found.`); });
+  $('#btn-add').addEventListener('click', addByPicker);
+  $('#btn-folder').addEventListener('click', () => api('open_folder', {}).catch(e => toast(String(e), true)));
+  $('#d-close').addEventListener('click', closeDrawer);
+  $('#drawer-veil').addEventListener('click', closeDrawer);
+  $('#d-play').addEventListener('click', () => drawerGame && launch(drawerGame));
+  $('#d-fav').addEventListener('click', () => drawerGame && toggleFav(drawerGame));
+  $('#d-folder').addEventListener('click', () => drawerGame && api('open_folder', { id: drawerGame.id }).catch(e => toast(String(e), true)));
+  $('#d-image').addEventListener('click', async () => {
+    if (!drawerGame) return;
+    try { if (await api('pick_title_image', { id: drawerGame.id })) { await loadLibrary(); toast('Title screen changed.'); } }
+    catch (e) { toast(String(e), true); }
+  });
+  document.addEventListener('contextmenu', e => { if (!e.target.closest('input')) e.preventDefault(); });
+
+  if (TAURI) {
+    const win = TAURI.window.getCurrentWindow();
+    $('#win-min').addEventListener('click', () => win.minimize());
+    $('#win-max').addEventListener('click', () => win.toggleMaximize());
+    $('#win-close').addEventListener('click', () => win.close());
+    TAURI.event.listen('game-started', () => loadLibrary());
+    TAURI.event.listen('game-exited', e => {
+      const g = library.games.find(x => x.id === e.payload.id);
+      const code = e.payload.code;
+      if (code && code !== 0) toast(`${g ? g.title : e.payload.id} quit with code ${code} (see launcher-last-run.log beside it).`, true);
+      loadLibrary();
+    });
+    TAURI.event.listen('tauri://drag-enter', () => $('#drop').classList.remove('hidden'));
+    TAURI.event.listen('tauri://drag-leave', () => $('#drop').classList.add('hidden'));
+    TAURI.event.listen('paths-dropped', e => { $('#drop').classList.add('hidden'); addPaths(e.payload); });
+  } else {
+    $('.winctl').classList.add('hidden');
+  }
+}
+
+(async function main() {
+  wire();
+  try { globalCfg = await api('get_global'); } catch (e) { globalCfg = {}; }
+  await loadLibrary();
+})();
+
+// ------------------------------------------------------------------------------------------------ browser preview (no Tauri)
+// Serving C:\agent over http and opening /PortBox/ui/index.html shows a few games of three machines, so the look can be
+// checked without building the app.
+async function mockApi(cmd, args) {
+  const shot = (dir, t) => `../../${dir}/.local/ports/.titlescreen/${encodeURIComponent(t)}.png`;
+  const m = mockApi.state ||= {
+    global: JSON.parse(localStorage.getItem('portbox.mock.global') || '{}'),
+    tabs: JSON.parse(localStorage.getItem('portbox.mock.tabs') || '{"order":[],"hidden":[]}'),
+    games: [
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Metal Slug 3', '2000', 'SNK', 'Run & Gun', 'Metal Slug', 'mslug3', true],
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Garou - Mark of the Wolves', '1999', 'SNK', 'Fighting', 'Fatal Fury', 'garou', true],
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Blazing Star', '1998', 'Yumekobo', "Shoot 'em Up", '', 'blazstar', true],
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Neo Turf Masters', '1996', 'Nazca', 'Sports', '', 'turfmast', true],
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Twinkle Star Sprites', '1996', 'ADK / SNK', "Shoot 'em Up", '', 'twinspri', true],
+      ['neogeo', 'Neo Geo', 'neogeo', 'Neo Geo', 'Magician Lord', '1990', 'Alpha Denshi Co.', 'Platform', '', 'maglord', true],
+      ['cps', 'Capcom CPS', 'cps1', 'CPS-1', 'Final Fight', '1989', 'Capcom', "Beat 'em Up", 'Final Fight', 'ffight', false],
+      ['cps', 'Capcom CPS', 'cps1', 'CPS-1', 'Street Fighter II: The World Warrior', '1991', 'Capcom', 'Fighting', 'Street Fighter', 'sf2', false],
+      ['cps', 'Capcom CPS', 'cps2', 'CPS-2', 'Street Fighter Alpha 3', '1998', 'Capcom', 'Fighting', 'Street Fighter', 'sfa3', false],
+      ['cps', 'Capcom CPS', 'cps2', 'CPS-2', 'Progear', '2001', 'Cave (Capcom license)', "Shoot 'em Up", 'Cave shooters', 'progear', false],
+      ['cps', 'Capcom CPS', 'cps3', 'CPS-3', 'Street Fighter III 3rd Strike: Fight for the Future', '1999', 'Capcom', 'Fighting', 'Street Fighter', 'sfiii3', false],
+      ['nes', 'Nintendo NES', 'nes', 'NES', 'Castlevania', '1986', 'Konami', 'Platform', 'Castlevania', '', false],
+      ['nes', 'Nintendo NES', 'nes', 'NES', 'Mega Man 2', '1988', 'Capcom', 'Platform', 'Mega Man', '', false],
+      ['nes', 'Nintendo NES', 'nes', 'NES', 'The Legend of Zelda', '1986', 'Nintendo', 'Action Adventure', 'The Legend of Zelda', '', false],
+    ].map(([family, family_name, board, board_name, title, year, developer, genre, series, set, pic], i) => ({
+      id: family + '/' + title, folder: title, title, full_title: title, family, family_name, board, board_name, year, developer, genre, series, set,
+      dir: 'C:\\ports\\' + title, image: pic ? shot('neogeorecomp', title) : null, added: false, has_settings: false, running: false,
+      favorite: i % 4 === 0, play_count: i, last_played: 0, playtime_secs: i * 600 })),
+  };
+  const machines = () => {
+    const ms = {};
+    for (const g of m.games) {
+      const x = ms[g.family] ||= { id: g.family, name: g.family_name, count: 0, boards: [], hidden: m.tabs.hidden.includes(g.family) };
+      x.count++;
+      if (!x.boards.some(b => b[0] === g.board)) x.boards.push([g.board, g.board_name]);
+    }
+    return Object.values(ms).sort((a, b) => ((m.tabs.order.indexOf(a.id) + 1 || 99) - (m.tabs.order.indexOf(b.id) + 1 || 99)) || a.name.localeCompare(b.name));
+  };
+  switch (cmd) {
+    case 'library': return { machines: machines(), data_dir: '(browser preview)', added: [],
+      folders: [{ path: 'C:\\agent\\neogeorecomp\\.local\\ports', found: true, counts: { neogeo: 6 } },
+        { path: 'C:\\agent\\capcomcps2recomp\\.local\\ports', found: true, counts: { cps: 5 } },
+        { path: 'C:\\agent\\nesrecomp\\.local\\ports', found: true, counts: { nes: 3 } }], games: m.games };
+    case 'get_global': return m.global;
+    case 'set_global': m.global = args.values; localStorage.setItem('portbox.mock.global', JSON.stringify(m.global)); return;
+    case 'get_game_settings': return {};
+    case 'set_tabs': m.tabs = { order: args.order, hidden: args.hidden }; localStorage.setItem('portbox.mock.tabs', JSON.stringify(m.tabs)); return;
+    case 'toggle_favorite': { const g = m.games.find(x => x.id === args.id); g.favorite = !g.favorite; return g.favorite; }
+    case 'launch': throw 'Preview only: games start from the built app.';
+    case 'pick_folder': throw 'Preview only: folders are picked in the built app.';
+    default: return null;
+  }
+}

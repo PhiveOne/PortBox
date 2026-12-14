@@ -1,0 +1,132 @@
+//! Which machine a port is for, and where a port's program is.
+//!
+//! Every recompiler project here builds one program per game named `<Machine>Port.exe` (NeoGeoPort.exe, NesPort.exe,
+//! CPS1Port.exe, CPS2Port.exe, Cps3Port.exe...). That name says the machine, wherever the port lies and whatever its
+//! folder is called, so a ports folder is sorted into machines without asking.
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+pub struct Machine {
+    /// The library tab ("cps" holds CPS-1, CPS-2 and CPS-3).
+    pub family: String,
+    pub family_name: String,
+    /// The board within the family ("cps2"); the family's id when it has one board.
+    pub board: String,
+    pub board_name: String,
+}
+
+const KNOWN: &[(&str, &str, &str, &str, &str)] = &[
+    ("neogeoport.exe", "neogeo", "Neo Geo", "neogeo", "Neo Geo"),
+    ("nesport.exe", "nes", "Nintendo NES", "nes", "NES"),
+    ("cps1port.exe", "cps", "Capcom CPS", "cps1", "CPS-1"),
+    ("cps2port.exe", "cps", "Capcom CPS", "cps2", "CPS-2"),
+    ("cps3port.exe", "cps", "Capcom CPS", "cps3", "CPS-3"),
+    ("genesisport.exe", "genesis", "Sega Genesis", "genesis", "Genesis"),
+    ("pceport.exe", "pce", "PC Engine", "pce", "PC Engine"),
+];
+
+pub fn machine_of(exe: &Path) -> Machine {
+    let name = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    if let Some(&(_, f, fname, b, bname)) = KNOWN.iter().find(|k| k.0 == name) {
+        return Machine { family: f.into(), family_name: fname.into(), board: b.into(), board_name: bname.into() };
+    }
+    // Another recompiler's port: its machine is the part before "Port".
+    let stem = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let shown = stem.strip_suffix("Port").or_else(|| stem.strip_suffix("port")).unwrap_or(&stem).to_string();
+    let id: String = shown.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    Machine { family: id.clone(), family_name: shown.clone(), board: id, board_name: shown }
+}
+
+fn is_port_exe(p: &Path) -> bool {
+    p.is_file()
+        && p.file_name().map_or(false, |n| {
+            let n = n.to_string_lossy().to_lowercase();
+            n.ends_with("port.exe") && n.len() > "port.exe".len()
+        })
+}
+
+fn exe_in(dir: &Path) -> Option<PathBuf> {
+    let mut found: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| is_port_exe(p)).collect();
+    found.sort();
+    found.into_iter().next()
+}
+
+/// The port's program, in either layout: as the recompiler leaves it (`<Title>/b/Release/` or `<Title>/Release/`) or as
+/// Clean-Ports.ps1 leaves it (`<Title>/` itself).
+pub fn port_exe(dir: &Path) -> Option<PathBuf> {
+    exe_in(dir).or_else(|| exe_in(&dir.join("Release"))).or_else(|| exe_in(&dir.join("b").join("Release")))
+}
+
+/// The game folders under `root`. A recompiler project or its `.local` stands for its `.local/ports`; a folder that is
+/// not a game is looked into (two levels), so a folder of machine folders of games is found too. `root` may itself be a
+/// game.
+pub fn find_games(root: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    if port_exe(root).is_some() {
+        out.push(root.to_path_buf());
+        return out;
+    }
+    let project_ports = root.join(".local").join("ports");
+    let local_ports = root.join("ports");
+    let start = if project_ports.is_dir() {
+        project_ports
+    } else if root.file_name().map_or(false, |n| n == ".local") && local_ports.is_dir() {
+        local_ports
+    } else {
+        root.to_path_buf()
+    };
+    walk(&start, 2, &mut out);
+    out
+}
+
+fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
+    let Ok(rd) = fs::read_dir(dir) else { return };
+    let mut dirs: Vec<PathBuf> = rd
+        .flatten()
+        .filter(|e| e.path().is_dir() && !e.file_name().to_string_lossy().starts_with('.'))
+        .map(|e| e.path())
+        .collect();
+    dirs.sort();
+    for d in dirs {
+        let name = d.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+        if ["src", "b", "release", "programs", "refine", "logs", "states", "saves", "cheats", "learned", "target"].contains(&name.as_str()) {
+            continue;
+        }
+        if port_exe(&d).is_some() {
+            out.push(d);
+        } else if depth > 0 {
+            walk(&d, depth - 1, out);
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn machines_and_layouts() {
+        assert_eq!(machine_of(Path::new("x/CPS2Port.exe")).board, "cps2");
+        assert_eq!(machine_of(Path::new("x/Cps3Port.exe")).family, "cps");
+        let m = machine_of(Path::new("x/ZxSpectrumPort.exe"));
+        assert_eq!((m.family.as_str(), m.family_name.as_str()), ("zxspectrum", "ZxSpectrum"));
+
+        let root = std::env::temp_dir().join(format!("pb-layout-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let finished = root.join("Neo").join("Metal Slug").join("b").join("Release");
+        let cleaned = root.join("CPS").join("Final Fight");
+        let tidy = root.join("Strider").join("Release");
+        for d in [&finished, &cleaned, &tidy] {
+            fs::create_dir_all(d).unwrap();
+        }
+        fs::write(finished.join("NeoGeoPort.exe"), b"").unwrap();
+        fs::write(cleaned.join("CPS1Port.exe"), b"").unwrap();
+        fs::write(tidy.join("CPS1Port.exe"), b"").unwrap();
+        let games = find_games(&root);
+        assert_eq!(games.len(), 3, "{games:?}");
+        assert!(port_exe(&root.join("Neo").join("Metal Slug")).is_some());
+        assert_eq!(find_games(&cleaned), vec![cleaned.clone()]);
+        let _ = fs::remove_dir_all(root);
+    }
+}

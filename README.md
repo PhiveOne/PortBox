@@ -1,0 +1,56 @@
+# PortBox
+
+One library for the ports of every recompiler project: Neo Geo, Nintendo NES, Capcom CPS-1/2/3 (and any other
+`<Machine>Port.exe`). Click a game's title screen to play it. Tauri 2 (Rust + HTML/CSS/JS in WebView2). Personal use, like
+the ports it starts.
+
+```powershell
+cargo build --release          # -> target\release\PortBox.exe
+cargo test                     # settings.ini editing, the global layer, machine detection, metadata
+cargo test -- --ignored --nocapture   # how many real ports beside PortBox meta.json knows
+python tools/make_meta.py      # rebuild meta/meta.json from ..\ARCADE 0.289.dat
+```
+
+The UI alone can be previewed by serving `C:\agent` over http and opening `/PortBox/ui/index.html` (a dozen games of three
+machines, no launching).
+
+## Machines and ports
+
+- **Tabs:** one per machine found, then GLOBAL SETTINGS. Their order (and which are shown) is set in Global Settings ›
+  Machine Tabs.
+- **Machine detection:** a port's program names its machine — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES,
+  CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3). Another `<Name>Port.exe` gets a tab
+  called `<Name>`.
+- **Ports folders** (Global Settings › Ports & Games, or the + button, or drop folders on the window): a recompiler project,
+  its `.local\ports`, a folder of ports, or a folder of machine folders of ports. Each game goes to its machine's tab on its
+  own. On first start PortBox lists the `.local\ports` of every project beside it.
+- **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
+  `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
+- **Title screens:** `data\titlescreens\<machine>\<Title>.png` (set from a game's panel: *Title screen…*), else
+  `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png` in it.
+- **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series
+  from the tables in `tools/make_meta.py`; NES games listed there. Matched by folder name.
+
+## Library
+
+Group by Genre, Year, Decade, Series, Developer, A–Z, Favorites, and on Capcom CPS also **Machine** (CPS-1 / CPS-2 /
+CPS-3); sort by title, year, recently or most played (and Machine on Capcom CPS). Each tab keeps its own choice. The group at
+the top of the scroll is named in the header line. Keyboard: arrows, Enter plays, `I` details, `F` favorite, Ctrl+Tab next
+tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
+
+## Global Settings
+
+A setting set here **wins over every game's own**; one left on *Game setting* lets each game use its own. *All Machines*
+(display, audio, hotkeys, rewind, menu) reaches every port; each machine's own (its players' keys and buttons, rapid fire,
+its options — Neo Geo region, NES overscan, CPS-2/CPS-3 board) reaches only that machine's ports, or one board's.
+
+`data\global.ini` holds them: plain sections for every machine, `[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for
+one machine or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
+in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
+setting in the game's ESC menu meanwhile. A crash's restore file is settled at the next start. The ports need no rebuild.
+
+## Files
+
+- `data\portbox.json` — ports folders, games added on their own, tab order; `data\global.ini`; `data\library.json` —
+  favorites, play count, last played, play time; `data\titlescreens\` — pictures chosen in PortBox.
+- `<port>\launcher-last-run.log` — the port's console output from its last launch.
