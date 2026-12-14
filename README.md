@@ -40,7 +40,8 @@ machines, no launching).
   starts in its own folder, with the options passed as typed; Global Settings never touch it, nor its files.
 - **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
   ports folder is then listed in Global Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
-  game added on its own is simply forgotten (add it again to bring it back).
+  game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
+  back the removed games in it.
 - **Title screens:** `data\titlescreens\<machine>\<Title>.png` (set from a game's panel: *Title screen…*), else
   `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png` in it.
 - **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series

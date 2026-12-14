@@ -308,7 +308,7 @@ fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
     let folder = dir.file_name()?.to_string_lossy().into_owned();
     let found = state.meta.find(&m.family, &m.board, &folder);
     let (set, e) = found.map(|f| (f.set, f.entry)).unwrap_or_default();
-    let named = if is_pce_marker(&exe) { pce_rom_name(&exe) } else { None }.unwrap_or_else(|| folder.clone());
+    let named = dragdrop_marker(dir).and_then(|m| pce_rom_name(&m)).unwrap_or_else(|| folder.clone());
     let title = if e.title.is_empty() { clean_title(&named) } else { clean_title(&e.title) };
     let image_path = title_image(&state.data, &m.family, dir, &folder)
         .or_else(|| Some(dir.join("work").join("capture-last-frame.png")).filter(|p| is_pce_marker(&exe) && p.is_file()));
@@ -371,6 +371,32 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Scan every folder and added game; the first of a machine's game of one name wins (added games first).
+/// The `<machine>-dragdrop-port.json` a drag-and-drop script leaves in a port it makes (pcenginerecomp, segagenesisrecomp).
+fn dragdrop_marker(dir: &Path) -> Option<PathBuf> {
+    fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).find(|p| {
+        p.is_file() && p.file_name().map_or(false, |n| n.to_string_lossy().to_lowercase().ends_with("-dragdrop-port.json"))
+    })
+}
+
+/// The arguments a port's own Play.bat gives its program (`GenesisPort.exe rom.bin %*` gives `rom.bin`), if it has one;
+/// else `rom.bin` when that lies beside the program (a Genesis port needs its ROM named).
+fn port_args(game_dir: &Path, exe: &Path) -> Option<String> {
+    let name = exe.file_name()?.to_string_lossy().to_lowercase();
+    let from_bat = fs::read_to_string(game_dir.join("Play.bat")).ok().and_then(|bat| {
+        bat.lines().find_map(|line| {
+            let low = line.to_lowercase();
+            let at = low.find(&name)? + name.len();
+            let rest = &line[at..];
+            let end = ["%*", ">", "\"", "&", "|"].iter().filter_map(|t| rest.find(t)).min().unwrap_or(rest.len());
+            Some(rest[..end].trim().to_string())
+        })
+    });
+    match from_bat {
+        Some(a) => Some(a).filter(|a| !a.is_empty()),
+        None => exe.with_file_name("rom.bin").is_file().then(|| "rom.bin".to_string()),
+    }
+}
+
 /// A PC Engine port's game, as its ROM file was named ("Bonk's Revenge (USA)"); its folder holds a slug of it.
 fn pce_rom_name(marker: &Path) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(marker).ok()?).ok()?;
@@ -697,6 +723,12 @@ fn add_path(state: State<AppState>, path: String) -> Result<Added, String> {
     let p = p.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(p);
     let key = p.to_string_lossy().into_owned();
     let mut cfg = state.config();
+    // Adding a folder again brings back the games in it that were removed from PortBox.
+    let under = format!("{}\\", key.trim_end_matches('\\').to_lowercase());
+    cfg.removed_games.retain(|r| {
+        let r = r.to_lowercase();
+        r != key.to_lowercase() && !r.starts_with(&under)
+    });
     let mut counts = BTreeMap::new();
     let mut names = BTreeMap::new();
     if port_exe(&p).is_some() {
@@ -894,7 +926,15 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
             }
         }
     } else {
-        Command::new(&g.exe)
+        let mut c = Command::new(&g.exe);
+        if let Some(args) = port_args(Path::new(&g.dir), &g.exe) {
+            #[cfg(windows)]
+            {
+                use std::os::windows::process::CommandExt;
+                c.raw_arg(args);
+            }
+        }
+        c
     };
     cmd.current_dir(&dir).stdin(Stdio::null());
     match fs::File::create(dir.join("launcher-last-run.log")).and_then(|f| Ok((f.try_clone()?, f))) {
@@ -1058,6 +1098,23 @@ mod tests {
             }
             println!("{root}: {known}/{all}");
         }
+    }
+
+    #[test]
+    fn play_bat_args() {
+        let d = std::env::temp_dir().join(format!("pb-bat-{}", std::process::id()));
+        let rel = d.join("b").join("Release");
+        fs::create_dir_all(&rel).unwrap();
+        let exe = rel.join("GenesisPort.exe");
+        fs::write(&exe, b"").unwrap();
+        assert_eq!(port_args(&d, &exe), None);
+        fs::write(rel.join("rom.bin"), b"").unwrap();
+        assert_eq!(port_args(&d, &exe).as_deref(), Some("rom.bin"));
+        fs::write(d.join("Play.bat"), "@echo off\r\ncd /d \"%~dp0b\\Release\"\r\nstart \"\" /min cmd /c \".\\GenesisPort.exe rom.bin %* > console.log 2>&1\"\r\n").unwrap();
+        assert_eq!(port_args(&d, &exe).as_deref(), Some("rom.bin"));
+        fs::write(d.join("Play.bat"), "start \"\" \"%~dp0b\\Release\\GenesisPort.exe\" %*\r\n").unwrap();
+        assert_eq!(port_args(&d, &exe), None);
+        let _ = fs::remove_dir_all(d);
     }
 
     #[test]
