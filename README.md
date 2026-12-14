@@ -33,6 +33,11 @@ machines, no launching).
   own. On first start PortBox lists the `.local\ports` of every project beside it.
 - **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
   `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
+- **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
+  that tab, Global Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
+  its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),
+  year, developer, genre, series and launch options, all edited in the game's panel and kept in `data\portbox.json`. It
+  starts in its own folder, with the options passed as typed; Global Settings never touch it, nor its files.
 - **Title screens:** `data\titlescreens\<machine>\<Title>.png` (set from a game's panel: *Title screen…*), else
   `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png` in it.
 - **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series

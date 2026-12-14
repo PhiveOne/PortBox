@@ -270,6 +270,15 @@ input[type=range] { accent-color: var(--accent); }
 .welcome { max-width: 640px; margin: 80px auto; text-align: center; color: var(--text-2); line-height: 1.6; }
 .welcome h2 { font: 600 22px var(--head-font); color: #fff; letter-spacing: .5px; margin: 0 0 10px; }
 .welcome .btn { margin: 18px 6px 0; }
+.menu-pop { position: fixed; z-index: 60; min-width: 250px; background: #232323; border: 1px solid #3a3a3a; border-radius: 6px; padding: 6px; box-shadow: 0 12px 32px rgba(0,0,0,.55); }
+.menu-pop button { display: block; width: 100%; text-align: left; background: none; border: 0; color: var(--text-1, #ddd); padding: 9px 12px; border-radius: 4px; font: 14px var(--body-font, inherit); cursor: pointer; }
+.menu-pop button:hover { background: #333; color: #fff; }
+.menu-pop button small { display: block; color: var(--text-3); font-size: 12px; margin-top: 2px; }
+.tile.add-tile { border: 2px dashed #3a3a3a; background: none; box-shadow: none; display: grid; place-items: center; min-height: calc(var(--tile) * .56 + 70px); color: var(--text-3); font: 600 15px var(--head-font); letter-spacing: 1px; text-transform: uppercase; cursor: pointer; }
+.tile.add-tile:hover { border-color: var(--accent); color: #fff; }
+.pc-form .row input[type=text] { width: 320px; background: #1b1b1b; border: 1px solid #333; border-radius: 4px; color: #eee; padding: 7px 10px; font: inherit; }
+.pc-form .row input[type=text]:focus { border-color: var(--accent); outline: none; }
+.pc-form .actions { display: flex; gap: 8px; padding: 14px 0 4px; }
 .tile .machine-badge { position: absolute; bottom: 8px; right: 8px; }
 .tab[draggable=true] { cursor: pointer; }
 .tab.drag-over { color: var(--accent); }

@@ -163,11 +163,16 @@ function renderLibrary() {
       h('h2', { class: 'section-title group-head' }, name, h('span', { class: 'count' }, String(list.length))),
       h('div', { class: 'grid' }, list.map(tile))));
   }
-  visibleTiles = [...root.querySelectorAll('.tile')];
+  if (prefs.view === 'pc') {
+    const last = root.lastElementChild?.querySelector('.grid');
+    const add = h('div', { class: 'tile add-tile', title: 'Choose a game\'s program (.exe)', onclick: addExeByPicker }, '+ Add a PC game');
+    if (last) last.append(add); else root.append(h('div', { class: 'grid' }, add));
+  }
+  visibleTiles = [...root.querySelectorAll('.tile:not(.add-tile)')];
   focusIdx = keep ? visibleTiles.findIndex(t => t.dataset.id === keep) : -1;
   if (focusIdx >= 0) visibleTiles[focusIdx].classList.add('focus');
   empty.textContent = 'No game matches.';
-  empty.classList.toggle('hidden', games.length > 0);
+  empty.classList.toggle('hidden', games.length > 0 || prefs.view === 'pc');
   updateHeadTitle();
 }
 
@@ -177,7 +182,8 @@ function welcome() {
     h('div', {}, 'Add a folder of ports — a recompiler project, its .local\\ports, or a folder of cleaned ports — and its games are ' +
       'sorted into machines by their programs (NeoGeoPort.exe, NesPort.exe, CPS2Port.exe…). A single game folder works too. ' +
       'You can also drop folders on this window.'),
-    h('button', { class: 'btn primary', onclick: addByPicker }, 'Add ports or a game…'));
+    h('button', { class: 'btn primary', onclick: addByPicker }, 'Add ports or a game…'),
+    h('button', { class: 'btn', onclick: addExeByPicker }, 'Add a PC game (.exe)…'));
 }
 
 function tile(g) {
@@ -251,12 +257,29 @@ async function addPaths(paths) {
     try {
       const r = await api('add_path', { path: p });
       const parts = Object.entries(r.counts).map(([id, n]) => `${n} ${r.names[id] || id}`);
-      toast(r.kind === 'game' ? `Added a game for ${parts[0].replace(/^1 /, '')}.` : `Added a ports folder: ${parts.join(', ')}.`);
+      toast(r.kind === 'pc' ? 'Added to PC Ports.' : r.kind === 'game' ? `Added a game for ${parts[0].replace(/^1 /, '')}.` : `Added a ports folder: ${parts.join(', ')}.`);
     } catch (e) { toast(String(e), true); }
   }
   await loadLibrary();
   const fresh = library.games.filter(g => !before.has(g.id));
   if (fresh.length && prefs.view !== 'settings' && !fresh.some(g => g.family === prefs.view)) showView(fresh[0].family);
+}
+async function addExeByPicker() {
+  const p = await api('pick_exe');
+  if (p) addPaths([p]);
+}
+// The + button: what to add.
+function addMenu(e) {
+  e.stopPropagation();
+  document.querySelector('.menu-pop')?.remove();
+  const r = e.currentTarget.getBoundingClientRect();
+  const close = () => { pop.remove(); document.removeEventListener('click', close); };
+  const item = (t, sub, fn) => h('button', { onclick: () => { close(); fn(); } }, t, h('small', {}, sub));
+  const pop = h('div', { class: 'menu-pop', style: `top:${r.bottom + 6}px;right:${Math.max(8, innerWidth - r.right)}px` },
+    item('Ports folder or port…', 'Sorted into machines by their programs', addByPicker),
+    item('PC game…', 'Any program (.exe), in PC Ports', addExeByPicker));
+  document.body.append(pop);
+  setTimeout(() => document.addEventListener('click', close));
 }
 async function addByPicker() {
   const p = await api('pick_folder', { title: 'Choose a game folder, or a folder of ports' });
@@ -575,9 +598,14 @@ function foldersCard() {
       g ? h('span', { class: 'tag' }, machineName(g.family)) : null,
       h('button', { class: 'reset', title: 'Remove from PortBox (the folder stays)', onclick: () => removePath(p) }, svg(ICON.close)));
   });
+  const pcRows = library.games.filter(g => g.family === 'pc').map(g => h('div', { class: 'list-row' },
+    h('div', { class: 'grow' }, h('div', { class: 'path', title: g.program }, g.title), h('div', { class: 'sub' }, g.program)),
+    h('button', { class: 'reset', title: 'Remove from PortBox (the program stays)',
+      onclick: async () => { try { await api('remove_pc_game', { id: g.id }); await loadLibrary(); renderSettings(true); } catch (e) { toast(String(e), true); } } }, svg(ICON.close))));
   return h('div', { class: 'card', id: 'card-launcher-folders' },
     h('div', { class: 'card-head' }, h('h3', {}, 'Ports & Games'),
-      h('div', { class: 'actions' }, h('button', { class: 'btn small primary', onclick: addByPicker }, 'Add…'))),
+      h('div', { class: 'actions' }, h('button', { class: 'btn small primary', onclick: addByPicker }, 'Add ports…'),
+        h('button', { class: 'btn small', onclick: addExeByPicker }, 'Add PC game…'))),
     h('div', { class: 'intro' }, 'Ports folders are searched for ports, and each port goes to its machine\'s tab by its program ' +
       '(NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS); a PC Engine port by the ' +
       'pce-dragdrop-port.json its script leaves, and it starts through that script, as its Play.bat does. A recompiler project, its ' +
@@ -588,6 +616,8 @@ function foldersCard() {
       rows.length ? rows : h('div', { class: 'list-row sub' }, 'None yet.'),
       h('div', { class: 'row heading' }, 'Games added on their own'),
       added.length ? added : h('div', { class: 'list-row sub' }, 'None.'),
+      h('div', { class: 'row heading' }, 'PC games'),
+      pcRows.length ? pcRows : h('div', { class: 'list-row sub' }, 'None. Add any game\'s program (.exe): it goes to the PC Ports tab.'),
       h('div', { class: 'row heading' }, 'Data'),
       h('div', { class: 'list-row' }, h('div', { class: 'grow' }, h('div', { class: 'path' }, library.data_dir),
         h('div', { class: 'sub' }, 'global.ini, favorites and play times, title screens you chose')),
@@ -650,7 +680,8 @@ function drawerCats(g) {
 }
 function fillDrawerHead() {
   const g = drawerGame;
-  $('#d-img').src = titleUrl(g) || '';
+  const img = $('#d-img');
+  if (titleUrl(g)) { img.src = titleUrl(g); img.style.visibility = ''; } else { img.removeAttribute('src'); img.style.visibility = 'hidden'; }
   $('#d-title').textContent = g.title;
   $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : g.developer;
   const chip = (k, v) => v ? h('span', { class: 'chip' }, k + ' ', h('b', {}, String(v))) : null;
@@ -672,7 +703,11 @@ async function openDrawer(g) {
   try { drawerCfg = await api('get_game_settings', { id: g.id }); }
   catch (e) { drawerCfg = {}; toast(String(e), true); }
   if (!drawerCats(g).some(c => c.id === drawerCat)) drawerCat = 'display';
-  renderDrawerSettings();
+  const pc = g.family === 'pc';
+  $('#d-set-title').textContent = pc ? 'PC Game' : 'Game Settings';
+  $('#d-set-note').innerHTML = pc ? 'PortBox knows only what is here. The game keeps its own settings; Global Settings do not reach it.'
+    : 'These are this game\'s own settings. A setting chosen in <b>Global Settings</b> wins over the game\'s own and is shown locked here.';
+  if (pc) renderPcForm(); else renderDrawerSettings();
   $('#drawer').classList.add('open');
   $('#drawer-veil').classList.add('open');
   $('#drawer').setAttribute('aria-hidden', 'false');
@@ -684,6 +719,40 @@ function closeDrawer() {
   $('#drawer').setAttribute('aria-hidden', 'true');
   drawerGame = null;
 }
+// A PC game's details, all editable, and its launch options.
+function renderPcForm() {
+  const g = drawerGame;
+  const field = (k, label, value, hint) => h('div', { class: 'row' },
+    h('div', { class: 'lbl' }, h('div', { class: 't' }, label), hint && h('div', { class: 'h' }, hint)),
+    h('div', { class: 'ctl' }, h('input', { type: 'text', 'data-k': k, value: value || '', spellcheck: 'false' })));
+  const shown = v => v === 'Unknown' || v === 'Other' ? '' : v;
+  const form = h('div', { class: 'card pc-form' }, h('div', { class: 'card-body' },
+    field('title', 'Title', g.title, 'Empty: the program\'s folder name'),
+    field('year', 'Year', g.year),
+    field('developer', 'Developer', shown(g.developer)),
+    field('genre', 'Genre', shown(g.genre), 'Groups it under Genre'),
+    field('series', 'Series', g.series),
+    field('args', 'Launch options', g.args, 'Passed to the program as typed, e.g. -windowed'),
+    h('div', { class: 'row' }, h('div', { class: 'lbl' }, h('div', { class: 't' }, 'Program'), h('div', { class: 'h path', title: g.program }, g.program))),
+    h('div', { class: 'actions' },
+      h('button', { class: 'btn primary', onclick: savePc }, 'Save'),
+      h('button', { class: 'btn', onclick: removePc }, 'Remove from PortBox'))));
+  form.addEventListener('keydown', e => { if (e.key === 'Enter') savePc(); if (e.key !== 'Escape') e.stopPropagation(); });
+  $('#d-cats').replaceChildren();
+  $('#d-settings').replaceChildren(form);
+  async function savePc() {
+    const info = { exe: '' };
+    for (const i of form.querySelectorAll('input[data-k]')) info[i.dataset.k] = i.value.trim();
+    try { await api('set_pc_game', { id: g.id, info }); await loadLibrary(); toast('Saved.'); }
+    catch (e) { toast(String(e), true); }
+  }
+  async function removePc() {
+    if (!confirm(`Remove ${g.title} from PortBox? Its program and files stay where they are.`)) return;
+    try { await api('remove_pc_game', { id: g.id }); closeDrawer(); await loadLibrary(); toast('Removed from PortBox. Nothing was deleted.'); }
+    catch (e) { toast(String(e), true); }
+  }
+}
+
 function renderDrawerSettings() {
   const g = drawerGame;
   const cats = drawerCats(g);
@@ -717,7 +786,7 @@ function wire() {
   $('#library-scroll').addEventListener('scroll', updateHeadTitle, { passive: true });
   $('#settings-scroll').addEventListener('scroll', updateSettingsNav, { passive: true });
   $('#btn-refresh').addEventListener('click', async () => { await loadLibrary(); toast(`${library.games.length} games found.`); });
-  $('#btn-add').addEventListener('click', addByPicker);
+  $('#btn-add').addEventListener('click', addMenu);
   $('#btn-folder').addEventListener('click', () => api('open_folder', {}).catch(e => toast(String(e), true)));
   $('#d-close').addEventListener('click', closeDrawer);
   $('#drawer-veil').addEventListener('click', closeDrawer);
@@ -781,10 +850,12 @@ async function mockApi(cmd, args) {
       ['nes', 'Nintendo NES', 'nes', 'NES', 'Mega Man 2', '1988', 'Capcom', 'Platform', 'Mega Man', '', false],
       ['nes', 'Nintendo NES', 'nes', 'NES', 'The Legend of Zelda', '1986', 'Nintendo', 'Action Adventure', 'The Legend of Zelda', '', false],
       ['pce', 'PC Engine', 'pce', 'PC Engine', "Bonk's Revenge", '1991', 'Red Company', 'Platform', 'Bonk', '', false],
+      ['pc', 'PC Ports', 'pc', 'PC', 'Celeste', '2018', 'Maddy Makes Games', 'Platform', '', '', false],
     ].map(([family, family_name, board, board_name, title, year, developer, genre, series, set, pic], i) => ({
       id: family + '/' + title, folder: title, title, full_title: title, family, family_name, board, board_name, year, developer, genre, series, set,
       dir: 'C:\\ports\\' + title, image: pic ? shot('neogeorecomp', title) : null, added: false, has_settings: false, running: false,
-      favorite: i % 4 === 0, play_count: i, last_played: 0, playtime_secs: i * 600 })),
+      favorite: i % 4 === 0, play_count: i, last_played: 0, playtime_secs: i * 600,
+      program: family === 'pc' ? 'D:\\Games\\' + title + '\\' + title + '.exe' : '', args: '' })),
   };
   const machines = () => {
     const ms = {};
@@ -803,6 +874,9 @@ async function mockApi(cmd, args) {
     case 'get_global': return m.global;
     case 'set_global': m.global = args.values; localStorage.setItem('portbox.mock.global', JSON.stringify(m.global)); return;
     case 'get_game_settings': return {};
+    case 'set_pc_game': { const g = m.games.find(x => x.id === args.id); Object.assign(g, args.info, { full_title: args.info.title }); return; }
+    case 'remove_pc_game': m.games = m.games.filter(x => x.id !== args.id); return;
+    case 'pick_exe': throw 'Preview only: programs are picked in the built app.';
     case 'set_tabs': m.tabs = { order: args.order, hidden: args.hidden }; localStorage.setItem('portbox.mock.tabs', JSON.stringify(m.tabs)); return;
     case 'toggle_favorite': { const g = m.games.find(x => x.id === args.id); g.favorite = !g.favorite; return g.favorite; }
     case 'launch': throw 'Preview only: games start from the built app.';

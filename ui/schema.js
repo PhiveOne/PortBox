@@ -161,6 +161,9 @@ MACHINES.pce = {
   ],
 };
 
+// PC Ports: any program; its settings are its own, so none of PortBox's reach it.
+MACHINES.pc = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [], shared: [] };
+
 // The All Machines categories as a machine takes them (some machines take only the settings that mean the same there).
 function commonFor(family) {
   const shared = machineDef(family).shared;

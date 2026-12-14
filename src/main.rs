@@ -62,6 +62,53 @@ struct Config {
     /// Machine tabs not shown.
     #[serde(default)]
     hidden_tabs: Vec<String>,
+    /// PC Ports: any program, added by picking its .exe.
+    #[serde(default)]
+    pc_games: Vec<PcGame>,
+}
+
+/// A game of the PC Ports tab. PortBox knows nothing of it but what is here, so all of it can be edited.
+#[derive(Serialize, Deserialize, Clone, Default)]
+struct PcGame {
+    exe: String,
+    #[serde(default)]
+    args: String,
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    year: String,
+    #[serde(default)]
+    developer: String,
+    #[serde(default)]
+    genre: String,
+    #[serde(default)]
+    series: String,
+}
+
+/// A PC game's id ("pc/<hash of its program's path>"), kept when it is renamed.
+fn pc_key(exe: &str) -> String {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for b in exe.to_lowercase().replace('/', "\\").bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    format!("{h:016x}")
+}
+
+/// A name for a program: its folder's, unless that folder is only a build or platform folder (bin, x64, Win64...).
+fn pc_default_title(exe: &Path) -> String {
+    const GENERIC: [&str; 12] = ["bin", "bin64", "binaries", "win64", "win32", "x64", "x86", "release", "debug", "build", "game", "windows"];
+    let mut dir = exe.parent();
+    while let Some(d) = dir {
+        let name = d.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+        if name.is_empty() {
+            break;
+        }
+        if !GENERIC.contains(&name.to_lowercase().as_str()) {
+            return name;
+        }
+        dir = d.parent();
+    }
+    exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 #[derive(Serialize, Clone)]
@@ -84,6 +131,9 @@ struct Game {
     added: bool,
     has_settings: bool,
     running: bool,
+    /// PC Ports: the program and its launch options.
+    program: String,
+    args: String,
     #[serde(flatten)]
     stats: Stats,
     #[serde(skip)]
@@ -237,6 +287,8 @@ fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
         genre: if e.genre.is_empty() { "Other".into() } else { e.genre },
         series: e.series,
         has_settings: exe.with_file_name("settings.ini").is_file(),
+        program: String::new(),
+        args: String::new(),
         dir: dir.to_string_lossy().into_owned(),
         family: m.family,
         family_name: m.family_name,
@@ -309,10 +361,43 @@ fn pce_command(dir: &Path) -> Result<Command, String> {
     Ok(cmd)
 }
 
+fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
+    let exe = PathBuf::from(&pc.exe);
+    let key = pc_key(&pc.exe);
+    let id = format!("pc/{key}");
+    let title = if pc.title.trim().is_empty() { pc_default_title(&exe) } else { pc.title.trim().to_string() };
+    let image_path = IMAGE_EXTS.iter().map(|e| state.data.join("titlescreens").join("pc").join(format!("{key}.{e}"))).find(|p| p.is_file());
+    Game {
+        image: image_path.as_ref().map(|p| format!("{}?v={}", urlencode(&id), mtime(p))),
+        full_title: title.clone(),
+        title,
+        set: String::new(),
+        year: pc.year.clone(),
+        developer: if pc.developer.is_empty() { "Unknown".into() } else { pc.developer.clone() },
+        genre: if pc.genre.is_empty() { "Other".into() } else { pc.genre.clone() },
+        series: pc.series.clone(),
+        has_settings: false,
+        program: pc.exe.clone(),
+        args: pc.args.clone(),
+        dir: exe.parent().map(|d| d.to_string_lossy().into_owned()).unwrap_or_default(),
+        family: "pc".into(),
+        family_name: "PC Ports".into(),
+        board: "pc".into(),
+        board_name: "PC".into(),
+        added: true,
+        running: false,
+        stats: Stats::default(),
+        folder: key,
+        id,
+        exe,
+        image_path,
+    }
+}
+
 fn scan(state: &AppState) -> (Vec<Game>, Vec<FolderInfo>) {
     let cfg = state.config();
-    let mut games: Vec<Game> = Vec::new();
-    let mut seen = HashSet::new();
+    let mut games: Vec<Game> = cfg.pc_games.iter().map(|pc| make_pc_game(state, pc)).collect();
+    let mut seen: HashSet<String> = games.iter().map(|g| g.id.clone()).collect();
     for g in &cfg.games {
         if let Some(game) = make_game(state, Path::new(g), true) {
             if seen.insert(game.id.clone()) {
@@ -476,6 +561,9 @@ fn set_global(state: State<AppState>, values: IniMap) -> Result<(), String> {
 #[tauri::command]
 fn get_game_settings(state: State<AppState>, id: String) -> Result<IniMap, String> {
     let g = state.game(&id)?;
+    if g.family == "pc" {
+        return Ok(IniMap::new()); // a PC game's settings are its own business
+    }
     Ok(IniDoc::load(&g.exe.with_file_name("settings.ini")).to_map())
 }
 
@@ -486,6 +574,9 @@ fn set_game_settings(state: State<AppState>, id: String, values: IniMap) -> Resu
         return Err("The game is running: change its settings in its ESC menu, or after it quits.".into());
     }
     let g = state.game(&id)?;
+    if g.family == "pc" {
+        return Err("PC games keep their own settings.".into());
+    }
     let path = g.exe.with_file_name("settings.ini");
     let mut doc = IniDoc::load(&path);
     for (section, keys) in &values {
@@ -533,9 +624,26 @@ struct Added {
 /// sorted into machines by their programs. A folder with no port in it is refused.
 #[tauri::command]
 fn add_path(state: State<AppState>, path: String) -> Result<Added, String> {
-    let p = PathBuf::from(path.trim().trim_matches('"'));
+    let mut p = PathBuf::from(path.trim().trim_matches('"'));
+    let is_exe = p.is_file() && p.extension().map_or(false, |e| e.eq_ignore_ascii_case("exe"));
+    if is_exe {
+        // A port's own program stands for its folder (also from Release\ or b\Release\); any other program is a PC game.
+        let up = |d: &Path, name: &str| d.file_name().map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case(name));
+        let mut dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
+        if up(&dir, "Release") {
+            dir = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+            if up(&dir, "b") {
+                dir = dir.parent().map(Path::to_path_buf).unwrap_or_default();
+            }
+        }
+        if port_exe(&dir).map_or(false, |e| e == p) {
+            p = dir;
+        } else {
+            return add_pc(&state, &p);
+        }
+    }
     if !p.is_dir() {
-        return Err(format!("{} is not a folder", p.display()));
+        return Err(format!("{} is not a folder or a program", p.display()));
     }
     let p = p.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(p);
     let key = p.to_string_lossy().into_owned();
@@ -569,6 +677,51 @@ fn add_path(state: State<AppState>, path: String) -> Result<Added, String> {
     state.save_config(&cfg)?;
     recover_in(&found);
     Ok(Added { kind: "ports".into(), path: key, counts, names })
+}
+
+fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
+    let exe = exe.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(exe.to_path_buf());
+    let key = exe.to_string_lossy().into_owned();
+    let mut cfg = state.config();
+    if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
+        cfg.pc_games.push(PcGame { exe: key.clone(), ..Default::default() });
+    }
+    state.save_config(&cfg)?;
+    Ok(Added {
+        kind: "pc".into(),
+        path: key,
+        counts: BTreeMap::from([("pc".to_string(), 1)]),
+        names: BTreeMap::from([("pc".to_string(), "PC Ports".to_string())]),
+    })
+}
+
+/// Choose a program for the PC Ports tab.
+#[tauri::command]
+async fn pick_exe(app: tauri::AppHandle) -> Option<String> {
+    app.dialog()
+        .file()
+        .set_title("Choose a game's program")
+        .add_filter("Programs", &["exe"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+        .map(|p| p.to_string_lossy().into_owned())
+}
+
+/// Change what PortBox knows of a PC game (title, year, developer, genre, series, launch options); "" is the default.
+#[tauri::command]
+fn set_pc_game(state: State<AppState>, id: String, info: PcGame) -> Result<(), String> {
+    let mut cfg = state.config();
+    let g = cfg.pc_games.iter_mut().find(|g| format!("pc/{}", pc_key(&g.exe)) == id).ok_or("no such PC game")?;
+    *g = PcGame { exe: g.exe.clone(), ..info };
+    state.save_config(&cfg)
+}
+
+/// Take a PC game out of PortBox (its program and files stay).
+#[tauri::command]
+fn remove_pc_game(state: State<AppState>, id: String) -> Result<(), String> {
+    let mut cfg = state.config();
+    cfg.pc_games.retain(|g| format!("pc/{}", pc_key(&g.exe)) != id);
+    state.save_config(&cfg)
 }
 
 #[tauri::command]
@@ -632,6 +785,25 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
     }
     let dir = g.exe.parent().unwrap().to_path_buf();
     let settings = dir.join("settings.ini");
+    let is_pc = g.family == "pc"; // a PC game's files are its own: no settings layer, no log
+    if is_pc {
+        let mut cmd = Command::new(&g.exe);
+        cmd.current_dir(&dir);
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            if !g.args.trim().is_empty() {
+                cmd.raw_arg(g.args.trim()); // as typed, quotes and all
+            }
+        }
+        return match cmd.spawn() {
+            Ok(child) => {
+                watch(app, &state, id, child, None);
+                Ok(())
+            }
+            Err(e) => fail(&state, format!("cannot start {}: {e}", g.exe.display())),
+        };
+    }
     restore_overrides(&settings); // a launch that never finished
     if let Err(e) = apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board)) {
         return fail(&state, e);
@@ -662,13 +834,20 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
         use std::os::windows::process::CommandExt;
         cmd.creation_flags(0x0800_0000); // CREATE_NO_WINDOW: the port's console stays hidden; its output goes to the log
     }
-    let mut child = match cmd.spawn() {
+    let child = match cmd.spawn() {
         Ok(c) => c,
         Err(e) => {
             restore_overrides(&settings);
             return fail(&state, format!("cannot start {}: {e}", g.exe.display()));
         }
     };
+    watch(app, &state, id, child, Some(settings));
+    Ok(())
+}
+
+/// Count the play, then wait for the game to quit: put the game's own settings back (`settings`), add the play time and
+/// bring PortBox back.
+fn watch(app: tauri::AppHandle, state: &State<AppState>, id: String, mut child: std::process::Child, settings: Option<PathBuf>) {
     let started = now();
     {
         let _l = state.lock.lock().unwrap();
@@ -681,7 +860,9 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
     let _ = app.emit("game-started", &id);
     std::thread::spawn(move || {
         let status = child.wait();
-        restore_overrides(&settings);
+        if let Some(settings) = &settings {
+            restore_overrides(settings);
+        }
         let state = app.state::<AppState>();
         {
             let _l = state.lock.lock().unwrap();
@@ -697,7 +878,6 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
             let _ = w.set_focus();
         }
     });
-    Ok(())
 }
 
 /// Restore files left by launches that never finished (PortBox closed or crashed while a game ran).
@@ -764,6 +944,9 @@ fn main() {
             set_tabs,
             pick_folder,
             pick_title_image,
+            pick_exe,
+            set_pc_game,
+            remove_pc_game,
             launch
         ])
         .run(tauri::generate_context!())
@@ -795,6 +978,13 @@ mod tests {
             }
             println!("{root}: {known}/{all}");
         }
+    }
+
+    #[test]
+    fn pc_names() {
+        assert_eq!(pc_default_title(Path::new(r"D:\Games\Celeste\Celeste.exe")), "Celeste");
+        assert_eq!(pc_default_title(Path::new(r"D:\Games\Doom Eternal\bin\x64\DOOMEternalx64vk.exe")), "Doom Eternal");
+        assert_eq!(pc_key(r"D:\Games\a.exe"), pc_key("d:/games/A.EXE"));
     }
 
     #[test]
