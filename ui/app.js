@@ -222,6 +222,8 @@ function updateHeadTitle() {
 async function loadLibrary() {
   try { library = await api('library'); }
   catch (e) { toast(String(e), true); }
+  if (library.play_button_opacity !== undefined)
+    document.documentElement.style.setProperty('--play-opacity', String(library.play_button_opacity / 100));
   renderTabs();
   if (!prefs.view || (prefs.view !== 'settings' && !shownMachines().some(m => m.id === prefs.view))) showView(null);
   else if (prefs.view === 'settings') renderSettings(true);

@@ -48,7 +48,7 @@ struct Stats {
 }
 
 /// data/portbox.json
-#[derive(Serialize, Deserialize, Clone, Default)]
+#[derive(Serialize, Deserialize, Clone)]
 struct Config {
     /// Folders scanned for ports.
     #[serde(default)]
@@ -65,6 +65,26 @@ struct Config {
     /// PC Ports: any program, added by picking its .exe.
     #[serde(default)]
     pc_games: Vec<PcGame>,
+    /// How strongly the green play button shows on a tile under the mouse, 0-100 (%). Only set in this file.
+    #[serde(default = "default_play_button_opacity")]
+    play_button_opacity: u8,
+}
+
+fn default_play_button_opacity() -> u8 {
+    60
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            ports_dirs: Vec::new(),
+            games: Vec::new(),
+            tab_order: Vec::new(),
+            hidden_tabs: Vec::new(),
+            pc_games: Vec::new(),
+            play_button_opacity: default_play_button_opacity(),
+        }
+    }
 }
 
 /// A game of the PC Ports tab. PortBox knows nothing of it but what is here, so all of it can be edited.
@@ -165,6 +185,7 @@ struct Library {
     added: Vec<String>,
     games: Vec<Game>,
     data_dir: String,
+    play_button_opacity: u8,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -532,7 +553,14 @@ fn library(state: State<AppState>) -> Library {
         (pos, m.name.to_lowercase())
     });
     *state.games.lock().unwrap() = games.iter().map(|g| (g.id.clone(), g.clone())).collect();
-    Library { machines, folders, added: cfg.games, games, data_dir: state.data.to_string_lossy().into_owned() }
+    Library {
+        machines,
+        folders,
+        added: cfg.games,
+        games,
+        data_dir: state.data.to_string_lossy().into_owned(),
+        play_button_opacity: cfg.play_button_opacity.min(100),
+    }
 }
 
 #[tauri::command]
@@ -900,6 +928,8 @@ fn main() {
         let _ = write_json(&data.join("portbox.json"), &default_config(&home));
     }
     let cfg: Config = read_json(&data.join("portbox.json"));
+    // Written back so a setting added in a newer PortBox (play_button_opacity...) shows in the file, to be edited there.
+    let _ = write_json(&data.join("portbox.json"), &cfg);
     let mut dirs: Vec<PathBuf> = cfg.games.iter().map(PathBuf::from).collect();
     for root in &cfg.ports_dirs {
         dirs.extend(find_games(Path::new(root)));

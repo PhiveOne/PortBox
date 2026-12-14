@@ -63,6 +63,7 @@ setting in the game's ESC menu meanwhile. A crash's restore file is settled at t
 
 ## Files
 
-- `data\portbox.json` — ports folders, games added on their own, tab order; `data\global.ini`; `data\library.json` —
+- `data\portbox.json` — ports folders, games added on their own, tab order, PC games, and `play_button_opacity`
+  (0–100, default 60: how strongly the green play button shows on a tile; set only here, read at the next refresh); `data\global.ini`; `data\library.json` —
   favorites, play count, last played, play time; `data\titlescreens\` — pictures chosen in PortBox.
 - `<port>\launcher-last-run.log` — the port's console output from its last launch.
