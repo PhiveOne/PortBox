@@ -103,6 +103,8 @@ const SORTS = {
   most: (a, b) => (b.play_count || 0) - (a.play_count || 0) || SORTS.title(a, b),
   machine: (a, b) => (a.board || '').localeCompare(b.board || '') || SORTS.title(a, b),
 };
+// "Unknown" (developer) and "Other" (genre) only stand in for a detail PortBox lacks: they group, but are not shown.
+const known = v => v === 'Unknown' || v === 'Other' ? '' : v;
 function sortTitle(g) { return g.title.replace(/^The /i, '').toLowerCase(); }
 // "Machine" (CPS-1 / CPS-2 / CPS-3) is offered for the Capcom machines only, for now.
 const machineOptionFor = view => view === 'cps';
@@ -197,7 +199,7 @@ function tile(g) {
   const lp = libPrefs();
   const img = g.image ? [h('img', { class: 'fill', src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' }),
     h('img', { src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' })] : h('div', { class: 'noshot' }, g.title);
-  const second = lp.groupBy === 'genre' ? g.developer : g.genre;
+  const second = known(lp.groupBy === 'genre' ? g.developer : g.genre);
   const searching = !!searchText();
   const machine = searching ? (g.family === 'cps' ? g.board_name : null) : prefs.view === 'cps' && lp.groupBy !== 'machine' ? g.board_name : null;
   const meta = [g.year, machine, second].filter(Boolean).join(' · ');
@@ -741,9 +743,9 @@ function fillDrawerHead() {
     if (titleUrl(g)) { i.src = titleUrl(g); i.style.visibility = ''; } else { i.removeAttribute('src'); i.style.visibility = 'hidden'; }
   }
   $('#d-title').textContent = g.title;
-  $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : g.developer;
+  $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : known(g.developer);
   const chip = (k, v) => v ? h('span', { class: 'chip' }, k + ' ', h('b', {}, String(v))) : null;
-  $('#d-chips').replaceChildren(...[chip('Machine', g.board_name), chip('Year', g.year), chip('Developer', g.developer), chip('Genre', g.genre),
+  $('#d-chips').replaceChildren(...[chip('Machine', g.board_name), chip('Year', g.year), chip('Developer', known(g.developer)), chip('Genre', known(g.genre)),
     chip('Series', g.series), chip('Set', g.set)].filter(Boolean));
   const play = $('#d-play');
   play.disabled = g.running;
@@ -783,12 +785,11 @@ function renderPcForm() {
   const field = (k, label, value, hint) => h('div', { class: 'row' },
     h('div', { class: 'lbl' }, h('div', { class: 't' }, label), hint && h('div', { class: 'h' }, hint)),
     h('div', { class: 'ctl' }, h('input', { type: 'text', 'data-k': k, value: value || '', spellcheck: 'false' })));
-  const shown = v => v === 'Unknown' || v === 'Other' ? '' : v;
   const form = h('div', { class: 'card pc-form' }, h('div', { class: 'card-body' },
     field('title', 'Title', g.title, 'Empty: the program\'s folder name'),
     field('year', 'Year', g.year),
-    field('developer', 'Developer', shown(g.developer)),
-    field('genre', 'Genre', shown(g.genre), 'Groups it under Genre'),
+    field('developer', 'Developer', known(g.developer)),
+    field('genre', 'Genre', known(g.genre), 'Groups it under Genre'),
     field('series', 'Series', g.series),
     field('args', 'Launch options', g.args, 'Passed to the program as typed, e.g. -windowed'),
     h('div', { class: 'row' }, h('div', { class: 'lbl' }, h('div', { class: 't' }, 'Program'), h('div', { class: 'h path', title: g.program }, g.program))),
