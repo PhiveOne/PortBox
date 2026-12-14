@@ -1,5 +1,7 @@
 # PortBox
 
+![PortBox — the CPS-1 tab, one tile per game's title screen](docs/screenshot.png)
+
 One library for the ports of every recompiler project: Neo Geo, Nintendo NES, Capcom CPS-1/2/3 (and any other
 `<Machine>Port.exe`). Click a game's title screen to play it. Tauri 2 (Rust + HTML/CSS/JS in WebView2). Personal use, like
 the ports it starts.
