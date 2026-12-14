@@ -72,6 +72,56 @@ function renderTabs() {
   tabs.push(h('button', { class: 'tab settings-tab', 'data-view': 'settings', onclick: () => showView('settings') }, 'Global Settings'));
   nav.replaceChildren(...tabs);
   for (const t of nav.children) t.classList.toggle('active', t.dataset.view === prefs.view);
+  for (const t of tabs.slice(0, -1)) t.addEventListener('pointerdown', e => dragTab(e, t));
+}
+
+// Drag a machine tab sideways to move it; the new order is saved as tab_order in data\portbox.json. Pointer events, not
+// HTML drag and drop, which WebView2 does not deliver while the window takes dropped files.
+function dragTab(e, tab) {
+  if (e.button !== 0) return;
+  const nav = $('#tabs');
+  const startX = e.clientX;
+  let dragging = false;
+  const others = () => [...nav.querySelectorAll('.tab:not(.settings-tab)')].filter(t => t !== tab);
+  const move = ev => {
+    const dx = ev.clientX - startX;
+    if (!dragging) {
+      if (Math.abs(dx) < 6) return;
+      dragging = true;
+      tab.classList.add('dragging');
+      nav.classList.add('reordering');
+    }
+    // Put the tab before the first other tab whose middle is right of the pointer, then let it follow the pointer.
+    tab.style.transform = '';
+    const before = others().find(t => { const r = t.getBoundingClientRect(); return ev.clientX < r.left + r.width / 2; });
+    const anchor = before || nav.querySelector('.settings-tab');
+    if (tab.nextElementSibling !== anchor) nav.insertBefore(tab, anchor);
+    const r = tab.getBoundingClientRect();
+    tab.style.transform = `translateX(${ev.clientX - (r.left + r.width / 2)}px)`;
+  };
+  const up = async () => {
+    window.removeEventListener('pointermove', move);
+    window.removeEventListener('pointerup', up);
+    window.removeEventListener('pointercancel', up);
+    if (!dragging) return;
+    tab.style.transform = '';
+    tab.classList.remove('dragging');
+    nav.classList.remove('reordering');
+    // The click that ends a drag does not open the tab.
+    tab.addEventListener('click', ev => { ev.stopImmediatePropagation(); ev.preventDefault(); }, { capture: true, once: true });
+    const shown = [...nav.querySelectorAll('.tab:not(.settings-tab)')].map(t => t.dataset.view);
+    // Hidden machines keep their places; the shown ones take the dragged order.
+    let i = 0;
+    const order = library.machines.map(m => m.hidden ? m.id : shown[i++]);
+    const hidden = library.machines.filter(m => m.hidden).map(m => m.id);
+    if (order.join() === library.machines.map(m => m.id).join()) return;
+    try { await api('set_tabs', { order, hidden }); await loadLibrary(); if (prefs.view === 'settings') renderSettings(true); }
+    catch (err) { toast(String(err), true); renderTabs(); }
+  };
+  // Followed on the window: moving the tab in the page would end a pointer capture on it.
+  window.addEventListener('pointermove', move);
+  window.addEventListener('pointerup', up);
+  window.addEventListener('pointercancel', up);
 }
 
 function showView(v) {
@@ -697,7 +747,8 @@ function tabsCard() {
   const move = (i, d) => { const o = order.slice(); [o[i], o[i + d]] = [o[i + d], o[i]]; save(o, hidden); };
   return h('div', { class: 'card', id: 'card-launcher-tabs' },
     h('div', { class: 'card-head' }, h('h3', {}, 'Machine Tabs')),
-    h('div', { class: 'intro' }, 'The order of the machines along the top. Global Settings stays last.'),
+    h('div', { class: 'intro' }, 'The order of the machines along the top (and of their tabs here): drag a tab along the top, or use the arrows. ' +
+      'It is saved as tab_order in data\\portbox.json. Global Settings stays last.'),
     h('div', { class: 'card-body' }, ms.length ? ms.map((m, i) => h('div', { class: 'list-row' },
       h('div', { class: 'order-btns' },
         h('button', { title: 'Move left', disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, svg(ICON.up)),

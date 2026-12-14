@@ -18,8 +18,8 @@ machines, no launching).
 
 ## Machines and ports
 
-- **Tabs:** one per machine found, then GLOBAL SETTINGS. Their order (and which are shown) is set in Global Settings ›
-  Machine Tabs.
+- **Tabs:** one per machine found, then GLOBAL SETTINGS. Drag a tab along the top to move it; its order (and which
+  are shown) is also set in Global Settings › PortBox › Machine Tabs, and is kept as `tab_order` in `data\portbox.json`.
 - **Machine detection:** a port's program names its machine — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES,
   CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3). Another `<Name>Port.exe` gets a tab
   called `<Name>`.

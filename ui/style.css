@@ -309,8 +309,9 @@ body.fill-blur img.fill { display: block; }
 .pc-form .row input[type=text]:focus { border-color: var(--accent); outline: none; }
 .pc-form .actions { display: flex; gap: 8px; padding: 14px 0 4px; }
 .tile .machine-badge { position: absolute; bottom: 8px; right: 8px; }
-.tab[draggable=true] { cursor: pointer; }
-.tab.drag-over { color: var(--accent); }
+/* A machine tab dragged to a new place (renderTabs): the one in hand rides with the pointer. */
+.tab.dragging { color: #fff; z-index: 3; cursor: grabbing; background: rgba(255,255,255,.06); border-radius: 6px 6px 0 0; transition: none; }
+.tabs.reordering .tab:not(.dragging) { transition: transform .15s ease; }
 .list-row .reset { width: 30px; height: 30px; border-radius: 5px; border: 0; background: none; color: var(--text-3); cursor: pointer; display: grid; place-items: center; flex: none; }
 .list-row .reset:hover { background: #333; color: #fff; }
 .list-row .reset svg { width: 16px; height: 16px; }
