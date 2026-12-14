@@ -717,10 +717,11 @@ function renderSettings(keepScroll = false) {
     }
   }
   if (tab.id === 'portbox') {
-    cards.push(foldersCard(), tabsCard(), appearanceCard());
+    cards.push(foldersCard(), tabsCard(), appearanceCard(), dataCard());
     navItem('card-launcher-folders', 'Ports & Games');
     navItem('card-launcher-tabs', 'Machine Tabs');
     navItem('card-appearance', 'Appearance');
+    navItem('card-data', 'Import / Export');
   }
   $('#spanel').replaceChildren(...cards);
   if (keepScroll) scroller.scrollTop = y;
@@ -830,11 +831,48 @@ function appearanceCard() {
     h('div', { class: 'card-body theme-grid' }, THEMES.map(swatch)));
 }
 
+// All of PortBox's data as one .zip: data\ (portbox.json, library.json, global.ini, chosen title screens) and the
+// library's view choices kept in this page (portbox.prefs). Importing one replaces them; what was there goes to
+// data\backups\ first.
+function dataCard() {
+  const doExport = async () => {
+    try {
+      const r = await api('export_data', { uiPrefs: localStorage.getItem('portbox.prefs') || '' });
+      if (r) toast(`Exported to ${r}.`);
+    } catch (e) { toast('Export failed: ' + e, true); }
+  };
+  const doImport = async () => {
+    if (!confirm('Import PortBox\'s data from an export?\n\nIt replaces the ports folders, games, tab order, theme, favorites, play times, ' +
+      'Global Settings and chosen title screens. What is there now is kept in data\\backups\\ first.')) return;
+    try {
+      const r = await api('import_data');
+      if (!r) return;
+      if (r.ui_prefs) localStorage.setItem('portbox.prefs', r.ui_prefs);
+      sessionStorage.setItem('portbox.toast', `Imported. The data it replaced is in ${r.backup}.`);
+      location.reload(); // everything shown comes from the new data
+    } catch (e) { toast('Import failed: ' + e, true); }
+  };
+  return h('div', { class: 'card', id: 'card-data' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'Import / Export'),
+      h('div', { class: 'actions' },
+        h('button', { class: 'btn small primary', onclick: doExport }, 'Export…'),
+        h('button', { class: 'btn small', onclick: doImport }, 'Import…'))),
+    h('div', { class: 'intro', html:
+      'One <b>.zip</b> holds all of PortBox\'s data: its ports folders and games (portbox.json: PC games, removed games, tab order, theme, ' +
+      'play button and picture settings), favorites and play times (library.json), Global Settings (global.ini), the title screens ' +
+      'you chose, and the library\'s view choices (grouping, sorting, tile size). <b>Import</b> replaces all of it; what was there ' +
+      'is first kept in <b>data\\backups\\</b>. Folders are kept as paths, so an export moved to another PC finds its ports only ' +
+      'where they are at the same places.' }));
+}
+
 function updateSettingsNav() {
   const scroller = $('#settings-scroll');
   const top = scroller.getBoundingClientRect().top + 40;
   let cur = null;
-  for (const c of scroller.querySelectorAll('.card[id]')) if (c.getBoundingClientRect().top <= top) cur = c.id;
+  const cards = [...scroller.querySelectorAll('.card[id]')];
+  for (const c of cards) if (c.getBoundingClientRect().top <= top) cur = c.id;
+  // At the bottom, the last card is the one being read, though it cannot scroll up to the top.
+  if (cards.length && scroller.scrollTop > 0 && scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) cur = cards[cards.length - 1].id;
   for (const b of document.querySelectorAll('#snav button')) b.classList.toggle('active', b.dataset.card === cur);
 }
 
@@ -1005,6 +1043,8 @@ function wire() {
 
 (async function main() {
   wire();
+  const note = sessionStorage.getItem('portbox.toast');
+  if (note) { sessionStorage.removeItem('portbox.toast'); setTimeout(() => toast(note), 300); }
   try { globalCfg = await api('get_global'); } catch (e) { globalCfg = {}; }
   await loadLibrary();
 })();
@@ -1063,6 +1103,8 @@ async function mockApi(cmd, args) {
     case 'restore_game': { m.removed = m.removed.filter(d => d !== args.dir); const g = m.gone.find(x => x.dir === args.dir); if (g) m.games.push(g); return; }
     case 'remove_pc_game': m.games = m.games.filter(x => x.id !== args.id); return;
     case 'pick_exe': throw 'Preview only: programs are picked in the built app.';
+    case 'export_data': throw 'Preview only: exports are made in the built app.';
+    case 'import_data': throw 'Preview only: imports are made in the built app.';
     case 'set_theme': localStorage.setItem('portbox.mock.theme', args.theme); return;
     case 'set_tabs': m.tabs = { order: args.order, hidden: args.hidden }; localStorage.setItem('portbox.mock.tabs', JSON.stringify(m.tabs)); return;
     case 'toggle_favorite': { const g = m.games.find(x => x.id === args.id); g.favorite = !g.favorite; return g.favorite; }

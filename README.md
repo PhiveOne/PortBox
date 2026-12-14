@@ -67,6 +67,14 @@ one machine or board. At launch the values for that game are written into its `s
 in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
 setting in the game's ESC menu meanwhile. A crash's restore file is settled at the next start. The ports need no rebuild.
 
+## Import / Export
+
+Global Settings › PortBox › Import / Export saves all of PortBox's data as one `.zip`: `portbox.json`, `library.json`,
+`global.ini`, the title screens chosen in PortBox, and the library's view choices (grouping, sorting, tile size), which
+live in the window's own storage. Import replaces all of it with an export's, after copying what was there to
+`data\backups\<date>-<time>\`. Only PortBox's own files are taken from a `.zip`. Folders are kept as paths, so on another
+PC an export finds the ports only where they lie at the same places.
+
 ## Files
 
 - `data\portbox.json` — ports folders, games added on their own, tab order, PC games, and `play_button_opacity`

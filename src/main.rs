@@ -835,6 +835,189 @@ fn remove_game(state: State<AppState>, id: String) -> Result<(), String> {
     state.save_config(&cfg)
 }
 
+// ---------------------------------------------------------------------------------------------------- export / import
+
+/// What an export holds: everything of PortBox's own in data\ (not backups\), and the library's view choices the UI
+/// keeps in its page storage (ui-prefs.json).
+const DATA_FILES: [&str; 3] = ["portbox.json", "library.json", "global.ini"];
+const UI_PREFS: &str = "ui-prefs.json";
+const EXPORT_NOTE: &str = "portbox-export.json";
+
+/// "2026-12-14" for a Unix time (days to a civil date, after Howard Hinnant).
+fn date_of(secs: u64) -> String {
+    let z = (secs / 86_400) as i64 + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let d = doy - (153 * mp + 2) / 5 + 1;
+    let m = if mp < 10 { mp + 3 } else { mp - 9 };
+    let y = yoe + era * 400 + i64::from(m <= 2);
+    format!("{y:04}-{m:02}-{d:02}")
+}
+
+fn files_under(dir: &Path, out: &mut Vec<PathBuf>) {
+    if let Ok(rd) = fs::read_dir(dir) {
+        for e in rd.flatten() {
+            let p = e.path();
+            if p.is_dir() {
+                files_under(&p, out);
+            } else {
+                out.push(p);
+            }
+        }
+    }
+}
+
+/// Write PortBox's data to a .zip: data\'s files and title screens, and `ui_prefs` (the UI's own choices) as ui-prefs.json.
+fn write_export(data: &Path, ui_prefs: &str, to: &Path) -> Result<usize, String> {
+    use std::io::Write;
+    use zip::write::SimpleFileOptions;
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    let file = fs::File::create(to).map_err(|e| err(&e))?;
+    let mut zip = zip::ZipWriter::new(file);
+    let opts = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
+    let mut put = |name: &str, bytes: &[u8]| -> Result<(), String> {
+        zip.start_file(name, opts).map_err(|e| err(&e))?;
+        zip.write_all(bytes).map_err(|e| err(&e))
+    };
+    let note = serde_json::json!({ "app": "PortBox", "format": 1, "exported": now(), "from": data.to_string_lossy() });
+    put(EXPORT_NOTE, serde_json::to_string_pretty(&note).unwrap().as_bytes())?;
+    let mut n = 0;
+    for name in DATA_FILES {
+        if let Ok(bytes) = fs::read(data.join(name)) {
+            put(name, &bytes)?;
+            n += 1;
+        }
+    }
+    let mut pics = Vec::new();
+    files_under(&data.join("titlescreens"), &mut pics);
+    for p in pics {
+        let rel = p.strip_prefix(data).map_err(|e| err(&e))?.to_string_lossy().replace('\\', "/");
+        put(&rel, &fs::read(&p).map_err(|e| err(&e))?)?;
+        n += 1;
+    }
+    if !ui_prefs.trim().is_empty() {
+        put(UI_PREFS, ui_prefs.as_bytes())?;
+    }
+    zip.finish().map_err(|e| err(&e))?;
+    Ok(n)
+}
+
+/// Replace PortBox's data with an export's. What is there now is first copied to data\backups\<time>\. Only PortBox's
+/// own files are taken from the .zip (anything else in it, or a path leading out of data\, is refused). Returns the
+/// UI's choices from the export, if it has them, and the backup folder.
+fn read_import(data: &Path, from: &Path) -> Result<(Option<String>, PathBuf), String> {
+    use std::io::Read;
+    let err = |e: &dyn std::fmt::Display| e.to_string();
+    let mut zip = zip::ZipArchive::new(fs::File::open(from).map_err(|e| err(&e))?).map_err(|e| format!("not a PortBox export: {e}"))?;
+    let mut entries: Vec<(String, Vec<u8>)> = Vec::new();
+    for i in 0..zip.len() {
+        let mut f = zip.by_index(i).map_err(|e| err(&e))?;
+        if f.is_dir() {
+            continue;
+        }
+        let name = f.enclosed_name().ok_or("the export holds a path outside its folder")?.to_string_lossy().replace('\\', "/");
+        let ours = DATA_FILES.contains(&name.as_str()) || name == UI_PREFS || name == EXPORT_NOTE
+            || (name.starts_with("titlescreens/") && !name.contains(".."));
+        if !ours {
+            return Err(format!("{} is not a PortBox export: it holds {name}", from.display()));
+        }
+        let mut bytes = Vec::new();
+        f.read_to_end(&mut bytes).map_err(|e| err(&e))?;
+        entries.push((name, bytes));
+    }
+    if !entries.iter().any(|(n, _)| n == "portbox.json") {
+        return Err(format!("{} is not a PortBox export: it has no portbox.json", from.display()));
+    }
+    serde_json::from_slice::<Config>(&entries.iter().find(|(n, _)| n == "portbox.json").unwrap().1)
+        .map_err(|e| format!("its portbox.json cannot be read: {e}"))?;
+
+    // Keep what is there now.
+    let backup = data.join("backups").join(format!("{}-{}", date_of(now()), now()));
+    fs::create_dir_all(&backup).map_err(|e| err(&e))?;
+    for name in DATA_FILES {
+        if data.join(name).is_file() {
+            fs::copy(data.join(name), backup.join(name)).map_err(|e| err(&e))?;
+        }
+    }
+    let mut pics = Vec::new();
+    files_under(&data.join("titlescreens"), &mut pics);
+    for p in &pics {
+        let to = backup.join(p.strip_prefix(data).unwrap());
+        fs::create_dir_all(to.parent().unwrap()).map_err(|e| err(&e))?;
+        fs::copy(p, to).map_err(|e| err(&e))?;
+    }
+
+    // Then take the export's in their place.
+    for name in DATA_FILES {
+        let _ = fs::remove_file(data.join(name));
+    }
+    let _ = fs::remove_dir_all(data.join("titlescreens"));
+    let mut ui = None;
+    for (name, bytes) in entries {
+        if name == UI_PREFS {
+            ui = Some(String::from_utf8_lossy(&bytes).into_owned());
+            continue;
+        }
+        if name == EXPORT_NOTE {
+            continue;
+        }
+        let to = data.join(&name);
+        fs::create_dir_all(to.parent().unwrap()).map_err(|e| err(&e))?;
+        fs::write(&to, bytes).map_err(|e| err(&e))?;
+    }
+    Ok((ui, backup))
+}
+
+/// Save PortBox's data as one .zip, where the user chooses. `ui_prefs`: the UI's own choices, carried along.
+#[tauri::command]
+async fn export_data(app: tauri::AppHandle, ui_prefs: String) -> Result<Option<String>, String> {
+    let state = app.state::<AppState>();
+    let Some(to) = app
+        .dialog()
+        .file()
+        .set_title("Export PortBox's data")
+        .set_file_name(format!("PortBox-data-{}.zip", date_of(now())))
+        .add_filter("PortBox data", &["zip"])
+        .blocking_save_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let n = write_export(&state.data, &ui_prefs, &to)?;
+    Ok(Some(format!("{} ({n} files)", to.display())))
+}
+
+#[derive(Serialize)]
+struct Imported {
+    ui_prefs: Option<String>,
+    backup: String,
+}
+
+/// Take PortBox's data from an export (.zip) the user chooses; what was there is kept in data\backups\.
+#[tauri::command]
+async fn import_data(app: tauri::AppHandle) -> Result<Option<Imported>, String> {
+    let state = app.state::<AppState>();
+    if !state.running.lock().unwrap().is_empty() {
+        return Err("A game is running: import after it quits.".into());
+    }
+    let Some(from) = app
+        .dialog()
+        .file()
+        .set_title("Import PortBox's data")
+        .add_filter("PortBox data", &["zip"])
+        .blocking_pick_file()
+        .and_then(|p| p.into_path().ok())
+    else {
+        return Ok(None);
+    };
+    let _l = state.lock.lock().unwrap();
+    let (ui_prefs, backup) = read_import(&state.data, &from)?;
+    Ok(Some(Imported { ui_prefs, backup: backup.to_string_lossy().into_owned() }))
+}
+
 /// Choose PortBox's colours (Global Settings › PortBox › Appearance).
 #[tauri::command]
 fn set_theme(state: State<AppState>, theme: String) -> Result<(), String> {
@@ -1087,6 +1270,8 @@ fn main() {
             remove_game,
             restore_game,
             set_theme,
+            export_data,
+            import_data,
             launch
         ])
         .run(tauri::generate_context!())
@@ -1135,6 +1320,35 @@ mod tests {
         fs::write(d.join("Play.bat"), "start \"\" \"%~dp0b\\Release\\GenesisPort.exe\" %*\r\n").unwrap();
         assert_eq!(port_args(&d, &exe), None);
         let _ = fs::remove_dir_all(d);
+    }
+
+    #[test]
+    fn export_then_import() {
+        let root = std::env::temp_dir().join(format!("pb-export-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let (a, b) = (root.join("a"), root.join("b"));
+        fs::create_dir_all(a.join("titlescreens").join("pc")).unwrap();
+        fs::create_dir_all(&b).unwrap();
+        fs::write(a.join("portbox.json"), r#"{"theme":"Amber","ports_dirs":["X:\\ports"]}"#).unwrap();
+        fs::write(a.join("library.json"), r#"{"neogeo/x":{"favorite":true}}"#).unwrap();
+        fs::write(a.join("titlescreens").join("pc").join("abc.png"), b"png").unwrap();
+        fs::write(b.join("portbox.json"), r#"{"theme":"Cobalt"}"#).unwrap();
+        fs::write(b.join("global.ini"), "[video]\nfullscreen = 1\n").unwrap();
+        let zip = root.join("out.zip");
+        assert_eq!(write_export(&a, r#"{"tile":300}"#, &zip).unwrap(), 3);
+        let (ui, backup) = read_import(&b, &zip).unwrap();
+        assert_eq!(ui.as_deref(), Some(r#"{"tile":300}"#));
+        assert!(fs::read_to_string(b.join("portbox.json")).unwrap().contains("Amber"));
+        assert!(b.join("titlescreens").join("pc").join("abc.png").is_file());
+        assert!(!b.join("global.ini").exists(), "what the export lacks is not kept");
+        assert!(fs::read_to_string(backup.join("portbox.json")).unwrap().contains("Cobalt"));
+        assert!(backup.join("global.ini").is_file());
+        // Not an export.
+        fs::write(root.join("junk.zip"), b"nope").unwrap();
+        assert!(read_import(&b, &root.join("junk.zip")).is_err());
+        assert_eq!(date_of(0), "1970-01-01");
+        assert_eq!(date_of(1_797_206_400), "2026-12-14");
+        let _ = fs::remove_dir_all(root);
     }
 
     #[test]
