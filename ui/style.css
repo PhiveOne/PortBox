@@ -158,7 +158,28 @@ body.fill-blur img.fill { display: block; }
 .snav button:hover { background: #1f1f1f; color: #fff; }
 .snav button.active { color: #fff; border-left-color: var(--accent); background: linear-gradient(90deg, var(--accent-dim), transparent); }
 .snav .n { font-size: 11px; color: var(--accent); font-weight: 700; }
-#settings-scroll { flex: 1; }
+#settings-scroll { flex: 1; min-height: 0; }
+.settings-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+/* One tab per machine inside Global Settings; it scrolls sideways when there are many. */
+.stabs { display: flex; gap: 2px; padding: 0 28px; border-bottom: 1px solid #000; background: var(--bg-2); overflow-x: auto; flex: none; scrollbar-width: thin; }
+.stabs button { position: relative; flex: none; border: 0; background: none; color: var(--text-3); padding: 14px 14px 12px; cursor: pointer;
+  font: 600 12.5px var(--head-font); letter-spacing: 1.5px; text-transform: uppercase; white-space: nowrap; display: flex; align-items: center; gap: 8px; }
+.stabs button:hover { color: #fff; }
+.stabs button.active { color: #fff; }
+.stabs button.active::after { content: ""; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 3px; border-radius: 2px; background: var(--accent); }
+.stabs .n { font-size: 11px; color: var(--accent); letter-spacing: 0; }
+.stabs .sep { width: 1px; background: #333; margin: 12px 8px; flex: none; }
+/* The left navigation folds to a narrow rail. */
+.snav { transition: width .18s ease; }
+.snav .snav-top { display: flex; align-items: center; justify-content: space-between; padding: 0 12px 10px 24px; }
+.snav .snav-top .snav-title { padding: 0; }
+.snav button.snav-fold { width: 32px; height: 32px; padding: 0; justify-content: center; border: 0; border-radius: 5px; color: var(--text-3); flex: none; }
+.snav button.snav-fold:hover { background: #2a2a2a; color: #fff; }
+.snav button.snav-fold svg { width: 20px; height: 20px; fill: currentColor; transition: transform .18s; }
+.snav.collapsed { width: 52px; overflow: hidden; }
+.snav.collapsed .snav-top { padding: 0 10px 10px; justify-content: center; }
+.snav.collapsed .snav-top .snav-title, .snav.collapsed > :not(.snav-top) { display: none; }
+.snav.collapsed button.snav-fold svg { transform: rotate(180deg); }
 .spanel { max-width: 980px; padding: 22px 40px 60px; }
 .card { background: var(--panel); border: 1px solid #000; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,.35); margin-bottom: 22px; }
 .card-head { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }

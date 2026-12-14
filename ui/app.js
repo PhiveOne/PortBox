@@ -544,50 +544,76 @@ function settingsSections() {
   return out;
 }
 
+// Global Settings has a tab per machine (All Machines first, PortBox last); the left nav lists the open tab's cards.
+function settingsTabs() {
+  const tabs = settingsSections().map(sec => ({ id: sec.id, title: sec.title, sec }));
+  tabs.push({ id: 'portbox', title: 'PortBox' });
+  return tabs;
+}
+
 function renderSettings(keepScroll = false) {
   const scroller = $('#settings-scroll');
   const y = scroller.scrollTop;
   const sections = settingsSections();
-  const nav = $('#snav');
-  nav.replaceChildren(h('div', { class: 'snav-title' }, 'Global Settings'));
-  for (const sec of sections) {
-    nav.append(h('div', { class: 'snav-group' }, sec.title));
-    for (const cat of sec.cats) {
-      const n = setCount(cat);
-      const id = `card-${sec.id}-${cat.id}`;
-      nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) },
-        cat.title, n ? h('span', { class: 'n', title: `${n} set globally` }, String(n)) : null));
-    }
-  }
-  nav.append(h('div', { class: 'snav-group' }, 'PortBox'));
-  for (const [id, t] of [['card-launcher-folders', 'Ports & Games'], ['card-launcher-tabs', 'Machine Tabs']])
-    nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) }, t));
+  const tabs = settingsTabs();
+  if (!tabs.some(t => t.id === prefs.settingsTab)) prefs.settingsTab = 'all';
+  const tab = tabs.find(t => t.id === prefs.settingsTab);
+  const secCount = sec => sec.cats.reduce((b, c) => b + setCount(c), 0);
 
-  const total = sections.reduce((a, s) => a + s.cats.reduce((b, c) => b + setCount(c), 0), 0);
-  const panel = $('#spanel');
-  const cards = [h('div', { class: 'card' },
-    h('div', { class: 'card-head' }, h('h3', {}, 'How settings apply'),
-      h('div', { class: 'actions' }, h('button', { class: 'btn small', disabled: total ? null : true,
-        onclick: () => { if (confirm('Clear every global setting? Each game then uses its own settings again.')) { globalCfg = {}; renderSettings(true); saveGlobal(); } } },
-        'Use game settings for all'))),
-    h('div', { class: 'intro', html:
-      'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports ' +
-      '(PC Engine ports, whose host differs, take its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
-      'a machine\'s own (controls, options) reach only its ports. A setting left on <b>Game setting</b> lets each game use its own ' +
-      '(the one in its ESC menu, or in its <b>⚙</b> panel in the library).' +
-      `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now.` : 'Nothing is set globally yet: each game uses its own settings.'}` }))];
-  for (const sec of sections) {
-    for (const cat of sec.cats) {
+  const btns = tabs.map(t => {
+    const n = t.sec ? secCount(t.sec) : 0;
+    return h('button', { class: t.id === tab.id ? 'active' : '', title: n ? `${n} set globally` : null,
+      onclick: () => { prefs.settingsTab = t.id; savePrefs(); $('#settings-scroll').scrollTop = 0; renderSettings(); } },
+      t.title, n ? h('span', { class: 'n' }, String(n)) : null);
+  });
+  const sep = () => h('span', { class: 'sep' });
+  // All Machines | each machine | PortBox
+  $('#stabs').replaceChildren(btns[0], sep(), ...btns.slice(1, -1), ...(btns.length > 2 ? [sep()] : []), btns[btns.length - 1]);
+  $('#stabs .active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+
+  const nav = $('#snav');
+  nav.classList.toggle('collapsed', !!prefs.navCollapsed);
+  const fold = h('button', { class: 'snav-fold', title: prefs.navCollapsed ? 'Show the list' : 'Hide the list',
+    onclick: () => { prefs.navCollapsed = !prefs.navCollapsed; savePrefs(); renderSettings(true); } },
+    svg('M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6z'));
+  nav.replaceChildren(h('div', { class: 'snav-top' }, h('div', { class: 'snav-title' }, tab.title), fold));
+  const navItem = (id, title, n) => nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) },
+    title, n ? h('span', { class: 'n', title: `${n} set globally` }, String(n)) : null));
+
+  const cards = [];
+  if (tab.id === 'all') {
+    const total = sections.reduce((a, s) => a + secCount(s), 0);
+    cards.push(h('div', { class: 'card', id: 'card-intro' },
+      h('div', { class: 'card-head' }, h('h3', {}, 'How settings apply'),
+        h('div', { class: 'actions' }, h('button', { class: 'btn small', disabled: total ? null : true,
+          onclick: () => { if (confirm('Clear every global setting, on every machine? Each game then uses its own settings again.')) { globalCfg = {}; renderSettings(true); saveGlobal(); } } },
+          'Use game settings for all'))),
+      h('div', { class: 'intro', html:
+        'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports ' +
+        '(PC Engine ports, whose host differs, take its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
+        'each machine\'s tab above holds its own (controls, options), which reach only its ports. A setting left on <b>Game setting</b> ' +
+        'lets each game use its own (the one in its ESC menu, or in its <b>⚙</b> panel in the library).' +
+        `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now, on all tabs.` : 'Nothing is set globally yet: each game uses its own settings.'}` })));
+    navItem('card-intro', 'How settings apply');
+  }
+  if (tab.sec) {
+    for (const cat of tab.sec.cats) {
       const ctx = globalCtx(cat.scope);
       const n = setCount(cat);
-      cards.push(h('div', { class: 'card', id: `card-${sec.id}-${cat.id}` },
-        h('div', { class: 'card-head' }, h('h3', {}, sec.id === 'all' ? cat.title : `${sec.title} — ${cat.title}`),
+      const id = `card-${tab.id}-${cat.id}`;
+      navItem(id, cat.title, n);
+      cards.push(h('div', { class: 'card', id },
+        h('div', { class: 'card-head' }, h('h3', {}, cat.title),
           h('div', { class: 'actions' }, n ? h('button', { class: 'btn small', onclick: () => { clearCat(cat); renderSettings(true); saveGlobal(); } }, 'Use game settings') : null)),
         h('div', { class: 'card-body' }, cat.rows.map(r => settingRow(r, ctx)))));
     }
   }
-  cards.push(foldersCard(), tabsCard());
-  panel.replaceChildren(...cards);
+  if (tab.id === 'portbox') {
+    cards.push(foldersCard(), tabsCard());
+    navItem('card-launcher-folders', 'Ports & Games');
+    navItem('card-launcher-tabs', 'Machine Tabs');
+  }
+  $('#spanel').replaceChildren(...cards);
   if (keepScroll) scroller.scrollTop = y;
   updateSettingsNav();
 }
