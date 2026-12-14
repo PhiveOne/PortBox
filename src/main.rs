@@ -65,6 +65,9 @@ struct Config {
     /// PC Ports: any program, added by picking its .exe.
     #[serde(default)]
     pc_games: Vec<PcGame>,
+    /// Ports in the ports folders that were removed from PortBox (their folders; nothing was deleted).
+    #[serde(default)]
+    removed_games: Vec<String>,
     /// How strongly the green play button shows on a tile under the mouse, 0-100 (%). Only set in this file.
     #[serde(default = "default_play_button_opacity")]
     play_button_opacity: u8,
@@ -90,6 +93,7 @@ impl Default for Config {
             tab_order: Vec::new(),
             hidden_tabs: Vec::new(),
             pc_games: Vec::new(),
+            removed_games: Vec::new(),
             play_button_opacity: default_play_button_opacity(),
             image_fill: default_image_fill(),
         }
@@ -192,6 +196,7 @@ struct Library {
     machines: Vec<MachineInfo>,
     folders: Vec<FolderInfo>,
     added: Vec<String>,
+    removed: Vec<String>,
     games: Vec<Game>,
     data_dir: String,
     play_button_opacity: u8,
@@ -437,10 +442,14 @@ fn scan(state: &AppState) -> (Vec<Game>, Vec<FolderInfo>) {
         }
     }
     let mut folders = Vec::new();
+    let removed = |d: &Path| cfg.removed_games.iter().any(|r| Path::new(r) == d || r.eq_ignore_ascii_case(&d.to_string_lossy()));
     for root in &cfg.ports_dirs {
         let p = Path::new(root);
         let mut counts = BTreeMap::new();
         for dir in find_games(p) {
+            if removed(&dir) {
+                continue;
+            }
             if let Some(game) = make_game(state, &dir, false) {
                 *counts.entry(game.family.clone()).or_insert(0) += 1;
                 if seen.insert(game.id.clone()) {
@@ -567,6 +576,7 @@ fn library(state: State<AppState>) -> Library {
         machines,
         folders,
         added: cfg.games,
+        removed: cfg.removed_games,
         games,
         data_dir: state.data.to_string_lossy().into_owned(),
         play_button_opacity: cfg.play_button_opacity.min(100),
@@ -760,6 +770,33 @@ fn set_pc_game(state: State<AppState>, id: String, info: PcGame) -> Result<(), S
 fn remove_pc_game(state: State<AppState>, id: String) -> Result<(), String> {
     let mut cfg = state.config();
     cfg.pc_games.retain(|g| format!("pc/{}", pc_key(&g.exe)) != id);
+    state.save_config(&cfg)
+}
+
+/// Take a game out of PortBox; no file is touched. A PC game or a game added on its own is forgotten; a port found in a
+/// ports folder is listed in removed_games, so the scan passes it by (Global Settings › Ports & Games can bring it back).
+#[tauri::command]
+fn remove_game(state: State<AppState>, id: String) -> Result<(), String> {
+    if state.running.lock().unwrap().contains(&id) {
+        return Err("The game is running: remove it after it quits.".into());
+    }
+    let g = state.game(&id)?;
+    let mut cfg = state.config();
+    if g.family == "pc" {
+        cfg.pc_games.retain(|p| format!("pc/{}", pc_key(&p.exe)) != id);
+    } else if g.added {
+        cfg.games.retain(|p| !p.eq_ignore_ascii_case(&g.dir));
+    } else if !cfg.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&g.dir)) {
+        cfg.removed_games.push(g.dir.clone());
+    }
+    state.save_config(&cfg)
+}
+
+/// Bring back a port removed from PortBox.
+#[tauri::command]
+fn restore_game(state: State<AppState>, dir: String) -> Result<(), String> {
+    let mut cfg = state.config();
+    cfg.removed_games.retain(|r| !r.eq_ignore_ascii_case(&dir));
     state.save_config(&cfg)
 }
 
@@ -988,6 +1025,8 @@ fn main() {
             pick_exe,
             set_pc_game,
             remove_pc_game,
+            remove_game,
+            restore_game,
             launch
         ])
         .run(tauri::generate_context!())

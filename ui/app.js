@@ -627,6 +627,13 @@ function foldersCard() {
       rows.length ? rows : h('div', { class: 'list-row sub' }, 'None yet.'),
       h('div', { class: 'row heading' }, 'Games added on their own'),
       added.length ? added : h('div', { class: 'list-row sub' }, 'None.'),
+      h('div', { class: 'row heading' }, 'Removed from PortBox'),
+      library.removed.length ? library.removed.map(p => h('div', { class: 'list-row' },
+        h('div', { class: 'grow' }, h('div', { class: 'path', title: p }, p.split(/[\\/]/).pop()), h('div', { class: 'sub' }, p)),
+        h('button', { class: 'btn small', onclick: async () => {
+          try { await api('restore_game', { dir: p }); await loadLibrary(); renderSettings(true); toast('Back in PortBox.'); }
+          catch (e) { toast(String(e), true); } } }, 'Restore')))
+        : h('div', { class: 'list-row sub' }, 'None. A game removed with its ⚙ panel\'s Remove from PortBox is listed here.'),
       h('div', { class: 'row heading' }, 'PC games'),
       pcRows.length ? pcRows : h('div', { class: 'list-row sub' }, 'None. Add any game\'s program (.exe): it goes to the PC Ports tab.'),
       h('div', { class: 'row heading' }, 'Data'),
@@ -748,8 +755,7 @@ function renderPcForm() {
     field('args', 'Launch options', g.args, 'Passed to the program as typed, e.g. -windowed'),
     h('div', { class: 'row' }, h('div', { class: 'lbl' }, h('div', { class: 't' }, 'Program'), h('div', { class: 'h path', title: g.program }, g.program))),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn primary', onclick: savePc }, 'Save'),
-      h('button', { class: 'btn', onclick: removePc }, 'Remove from PortBox'))));
+      h('button', { class: 'btn primary', onclick: savePc }, 'Save'))));
   form.addEventListener('keydown', e => { if (e.key === 'Enter') savePc(); if (e.key !== 'Escape') e.stopPropagation(); });
   $('#d-cats').replaceChildren();
   $('#d-settings').replaceChildren(form);
@@ -757,11 +763,6 @@ function renderPcForm() {
     const info = { exe: '' };
     for (const i of form.querySelectorAll('input[data-k]')) info[i.dataset.k] = i.value.trim();
     try { await api('set_pc_game', { id: g.id, info }); await loadLibrary(); toast('Saved.'); }
-    catch (e) { toast(String(e), true); }
-  }
-  async function removePc() {
-    if (!confirm(`Remove ${g.title} from PortBox? Its program and files stay where they are.`)) return;
-    try { await api('remove_pc_game', { id: g.id }); closeDrawer(); await loadLibrary(); toast('Removed from PortBox. Nothing was deleted.'); }
     catch (e) { toast(String(e), true); }
   }
 }
@@ -806,6 +807,15 @@ function wire() {
   $('#d-play').addEventListener('click', () => drawerGame && launch(drawerGame));
   $('#d-fav').addEventListener('click', () => drawerGame && toggleFav(drawerGame));
   $('#d-folder').addEventListener('click', () => drawerGame && api('open_folder', { id: drawerGame.id }).catch(e => toast(String(e), true)));
+  $('#d-remove').addEventListener('click', async () => {
+    const g = drawerGame;
+    if (!g) return;
+    const where = g.family === 'pc' ? 'Its program and files stay where they are.'
+      : g.added ? 'Its folder stays where it is.' : 'Its folder stays; Global Settings › Ports & Games can bring it back.';
+    if (!confirm(`Remove ${g.title} from PortBox?\n\n${where} Nothing is deleted.`)) return;
+    try { await api('remove_game', { id: g.id }); closeDrawer(); await loadLibrary(); toast(`Removed ${g.title} from PortBox. Nothing was deleted.`); }
+    catch (e) { toast(String(e), true); }
+  });
   $('#d-image').addEventListener('click', async () => {
     if (!drawerGame) return;
     try { if (await api('pick_title_image', { id: drawerGame.id })) { await loadLibrary(); toast('Title screen changed.'); } }
@@ -880,7 +890,7 @@ async function mockApi(cmd, args) {
     return Object.values(ms).sort((a, b) => ((m.tabs.order.indexOf(a.id) + 1 || 99) - (m.tabs.order.indexOf(b.id) + 1 || 99)) || a.name.localeCompare(b.name));
   };
   switch (cmd) {
-    case 'library': return { machines: machines(), data_dir: '(browser preview)', added: [],
+    case 'library': return { machines: machines(), data_dir: '(browser preview)', added: [], removed: m.removed || [],
       folders: [{ path: 'C:\\agent\\neogeorecomp\\.local\\ports', found: true, counts: { neogeo: 6 } },
         { path: 'C:\\agent\\capcomcps2recomp\\.local\\ports', found: true, counts: { cps: 5 } },
         { path: 'C:\\agent\\nesrecomp\\.local\\ports', found: true, counts: { nes: 3 } }], games: m.games };
@@ -888,6 +898,8 @@ async function mockApi(cmd, args) {
     case 'set_global': m.global = args.values; localStorage.setItem('portbox.mock.global', JSON.stringify(m.global)); return;
     case 'get_game_settings': return {};
     case 'set_pc_game': { const g = m.games.find(x => x.id === args.id); Object.assign(g, args.info, { full_title: args.info.title }); return; }
+    case 'remove_game': { const g = m.games.find(x => x.id === args.id); m.games = m.games.filter(x => x !== g); (m.removed ||= []).push(g.dir); m.gone = (m.gone || []).concat(g); return; }
+    case 'restore_game': { m.removed = m.removed.filter(d => d !== args.dir); const g = m.gone.find(x => x.dir === args.dir); if (g) m.games.push(g); return; }
     case 'remove_pc_game': m.games = m.games.filter(x => x.id !== args.id); return;
     case 'pick_exe': throw 'Preview only: programs are picked in the built app.';
     case 'set_tabs': m.tabs = { order: args.order, hidden: args.hidden }; localStorage.setItem('portbox.mock.tabs', JSON.stringify(m.tabs)); return;
