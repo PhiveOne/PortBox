@@ -18,7 +18,7 @@ mod machines;
 mod meta;
 
 use ini::{same_value, IniDoc, IniMap};
-use machines::{find_games, machine_of, port_exe};
+use machines::{find_games, is_pce_marker, machine_of, port_exe, shared_keys};
 use meta::{clean_title, Meta};
 use serde::{Deserialize, Serialize};
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -222,12 +222,14 @@ fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
     let folder = dir.file_name()?.to_string_lossy().into_owned();
     let found = state.meta.find(&m.family, &m.board, &folder);
     let (set, e) = found.map(|f| (f.set, f.entry)).unwrap_or_default();
-    let title = if e.title.is_empty() { clean_title(&folder) } else { clean_title(&e.title) };
-    let image_path = title_image(&state.data, &m.family, dir, &folder);
+    let named = if is_pce_marker(&exe) { pce_rom_name(&exe) } else { None }.unwrap_or_else(|| folder.clone());
+    let title = if e.title.is_empty() { clean_title(&named) } else { clean_title(&e.title) };
+    let image_path = title_image(&state.data, &m.family, dir, &folder)
+        .or_else(|| Some(dir.join("work").join("capture-last-frame.png")).filter(|p| is_pce_marker(&exe) && p.is_file()));
     let id = format!("{}/{}", m.family, folder);
     Some(Game {
         image: image_path.as_ref().map(|p| format!("{}?v={}", urlencode(&id), mtime(p))),
-        full_title: if e.title.is_empty() { folder.clone() } else { e.title.clone() },
+        full_title: if e.title.is_empty() { named.clone() } else { e.title.clone() },
         title,
         set,
         year: e.year,
@@ -281,6 +283,32 @@ fn percent_decode(s: &str) -> String {
 }
 
 /// Scan every folder and added game; the first of a machine's game of one name wins (added games first).
+/// A PC Engine port's game, as its ROM file was named ("Bonk's Revenge (USA)"); its folder holds a slug of it.
+fn pce_rom_name(marker: &Path) -> Option<String> {
+    let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(marker).ok()?).ok()?;
+    let rom = v.get("source_rom")?.as_str()?;
+    Some(Path::new(&rom.replace('\\', "/")).file_stem()?.to_string_lossy().into_owned())
+}
+
+/// How a PC Engine port is started: pythonw running the drag-and-drop script that made it, the way its Play.bat does.
+/// The script is found from Play.bat (`%~dp0` is the port folder), else in `dragdrop\` of a folder above the port.
+fn pce_command(dir: &Path) -> Result<Command, String> {
+    let from_bat = fs::read_to_string(dir.join("Play.bat")).ok().and_then(|bat| {
+        bat.split('"').find(|p| p.to_lowercase().ends_with("pce_dragdrop.py")).map(|p| {
+            let p = p.replace("%~dp0", &format!("{}\\", dir.display()));
+            PathBuf::from(p)
+        })
+    });
+    let script = from_bat
+        .filter(|p| p.is_file())
+        .or_else(|| dir.ancestors().map(|a| a.join("dragdrop").join("pce_dragdrop.py")).find(|p| p.is_file()))
+        .ok_or_else(|| format!("{}: its Play.bat names no pce_dragdrop.py that is there", dir.display()))?;
+    let script = script.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(script);
+    let mut cmd = Command::new("pythonw");
+    cmd.arg(script).arg("launch").arg(dir);
+    Ok(cmd)
+}
+
 fn scan(state: &AppState) -> (Vec<Game>, Vec<FolderInfo>) {
     let cfg = state.config();
     let mut games: Vec<Game> = Vec::new();
@@ -321,9 +349,11 @@ fn global_for(global: &IniMap, family: &str, board: &str) -> IniMap {
                 (Some(p), Some((scope, s))) if scope == p => s,
                 _ => continue,
             };
-            let dst = out.entry(target.to_string()).or_default();
+            let shared = if prefix.is_none() { shared_keys(family) } else { None };
             for (k, v) in keys {
-                dst.insert(k.clone(), v.clone());
+                if shared.map_or(true, |list| list.iter().any(|&(s, key)| s == target && key == k)) {
+                    out.entry(target.to_string()).or_default().insert(k.clone(), v.clone());
+                }
             }
         }
     };
@@ -524,7 +554,7 @@ fn add_path(state: State<AppState>, path: String) -> Result<Added, String> {
     }
     let found = find_games(&p);
     if found.is_empty() {
-        return Err(format!("No ports in {}: a port is a folder with a *Port.exe in it, in Release\\ or in b\\Release\\.", p.display()));
+        return Err(format!("No ports in {}: a port is a folder with a *Port.exe in it, in Release\\ or in b\\Release\\, or a PC Engine port (pce-dragdrop-port.json).", p.display()));
     }
     for d in &found {
         if let Some(exe) = port_exe(d) {
@@ -607,7 +637,17 @@ fn launch(app: tauri::AppHandle, state: State<AppState>, id: String) -> Result<(
         return fail(&state, e);
     }
 
-    let mut cmd = Command::new(&g.exe);
+    let mut cmd = if is_pce_marker(&g.exe) {
+        match pce_command(&dir) {
+            Ok(c) => c,
+            Err(e) => {
+                restore_overrides(&settings);
+                return fail(&state, e);
+            }
+        }
+    } else {
+        Command::new(&g.exe)
+    };
     cmd.current_dir(&dir).stdin(Stdio::null());
     match fs::File::create(dir.join("launcher-last-run.log")).and_then(|f| Ok((f.try_clone()?, f))) {
         Ok((out, err)) => {
@@ -746,6 +786,11 @@ mod tests {
                 let m = machine_of(&port_exe(&d).unwrap());
                 let folder = d.file_name().unwrap().to_string_lossy().into_owned();
                 all += 1;
+                if is_pce_marker(&port_exe(&d).unwrap()) {
+                    let c = pce_command(&d).unwrap();
+                    println!("  start: {:?} {:?}", c.get_program(), c.get_args().collect::<Vec<_>>());
+                    println!("  title: {:?}", pce_rom_name(&port_exe(&d).unwrap()));
+                }
                 if meta.find(&m.family, &m.board, &folder).is_some() { known += 1 } else { println!("  unknown: {} {folder}", m.board) }
             }
             println!("{root}: {known}/{all}");
@@ -765,6 +810,14 @@ mod tests {
         assert!(!cps3.contains_key("board") && !cps3.contains_key("dips"));
         assert_eq!(global_for(&g, "cps", "cps2")["board"]["fast_timing"], "1");
         assert_eq!(global_for(&g, "neogeo", "neogeo")["dips"]["region"], "1");
+        // PC Engine ports take only the shared settings that mean the same there.
+        g.entry("video".into()).or_default().insert("aspect".into(), "1".into());
+        g.entry("pce/input.p1".into()).or_default().insert("key.i".into(), "4".into());
+        let pce = global_for(&g, "pce", "pce");
+        assert_eq!(pce["video"]["fullscreen"], "1");
+        assert!(!pce["video"].contains_key("aspect"));
+        assert_eq!(pce["input.p1"]["key.i"], "4");
+        assert_eq!(global_for(&g, "cps", "cps1")["video"]["aspect"], "1");
     }
 
     #[test]

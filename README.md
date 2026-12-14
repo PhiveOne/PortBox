@@ -21,6 +21,13 @@ machines, no launching).
 - **Machine detection:** a port's program names its machine — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES,
   CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3). Another `<Name>Port.exe` gets a tab
   called `<Name>`.
+- **PC Engine** (pcenginerecomp) ports have no `*Port.exe`: they run a shared `pce-consumer.exe` through
+  `dragdrop\pce_dragdrop.py`, which also rebuilds a port that was moved. PortBox knows one by the
+  `pce-dragdrop-port.json` that script leaves in it, names it from its ROM file, and starts it as its `Play.bat` does
+  (`pythonw <script> launch <port>`, the script found from `Play.bat`). The game's messages go to `console.log` there. Its
+  title screen falls back to `work\capture-last-frame.png`. Its host keeps other settings, so it has its own controls (5
+  players), display and hotkey settings, and takes from *All Machines* only screen mode, window scale, filter, pacing,
+  overlay, sound and menu opacity/mouse hiding.
 - **Ports folders** (Global Settings › Ports & Games, or the + button, or drop folders on the window): a recompiler project,
   its `.local\ports`, a folder of ports, or a folder of machine folders of ports. Each game goes to its machine's tab on its
   own. On first start PortBox lists the `.local\ports` of every project beside it.

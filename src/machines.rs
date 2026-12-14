@@ -3,6 +3,10 @@
 //! Every recompiler project here builds one program per game named `<Machine>Port.exe` (NeoGeoPort.exe, NesPort.exe,
 //! CPS1Port.exe, CPS2Port.exe, Cps3Port.exe...). That name says the machine, wherever the port lies and whatever its
 //! folder is called, so a ports folder is sorted into machines without asking.
+//!
+//! pcenginerecomp is the exception: its ports run a shared `pce-consumer.exe` through its drag-and-drop script
+//! (`dragdrop/pce_dragdrop.py launch <port>`, which also rebuilds a moved port). Such a port is known by the
+//! `pce-dragdrop-port.json` that script leaves in it; that file stands for its program here.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,7 +28,29 @@ const KNOWN: &[(&str, &str, &str, &str, &str)] = &[
     ("cps3port.exe", "cps", "Capcom CPS", "cps3", "CPS-3"),
     ("genesisport.exe", "genesis", "Sega Genesis", "genesis", "Genesis"),
     ("pceport.exe", "pce", "PC Engine", "pce", "PC Engine"),
+    (PCE_MARKER, "pce", "PC Engine", "pce", "PC Engine"),
 ];
+
+/// The file pcenginerecomp's drag-and-drop script leaves in each port it makes.
+pub const PCE_MARKER: &str = "pce-dragdrop-port.json";
+
+/// For a machine whose ports keep different settings, the shared (unscoped) global settings that mean the same there;
+/// None: all of them.
+pub fn shared_keys(family: &str) -> Option<&'static [(&'static str, &'static str)]> {
+    match family {
+        "pce" => Some(&[
+            ("video", "fullscreen"), ("video", "window_scale"), ("video", "linear_filter"), ("video", "pacing_mode"),
+            ("video", "perf_overlay"), ("video", "perf_overlay_position"), ("audio", "enabled"), ("audio", "volume"),
+            ("menu", "opacity"), ("menu", "mouse_hide"),
+        ]),
+        _ => None,
+    }
+}
+
+/// Is this port's "program" the PC Engine marker (launched through the script) rather than an exe?
+pub fn is_pce_marker(p: &Path) -> bool {
+    p.file_name().map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case(PCE_MARKER))
+}
 
 pub fn machine_of(exe: &Path) -> Machine {
     let name = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
@@ -55,6 +81,10 @@ fn exe_in(dir: &Path) -> Option<PathBuf> {
 /// The port's program, in either layout: as the recompiler leaves it (`<Title>/b/Release/` or `<Title>/Release/`) or as
 /// Clean-Ports.ps1 leaves it (`<Title>/` itself).
 pub fn port_exe(dir: &Path) -> Option<PathBuf> {
+    let marker = dir.join(PCE_MARKER);
+    if marker.is_file() {
+        return Some(marker);
+    }
     exe_in(dir).or_else(|| exe_in(&dir.join("Release"))).or_else(|| exe_in(&dir.join("b").join("Release")))
 }
 
@@ -90,7 +120,7 @@ fn walk(dir: &Path, depth: u32, out: &mut Vec<PathBuf>) {
     dirs.sort();
     for d in dirs {
         let name = d.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
-        if ["src", "b", "release", "programs", "refine", "logs", "states", "saves", "cheats", "learned", "target"].contains(&name.as_str()) {
+        if ["src", "b", "project", "work", "rom", "release", "programs", "refine", "logs", "states", "saves", "cheats", "learned", "target"].contains(&name.as_str()) {
             continue;
         }
         if port_exe(&d).is_some() {
@@ -123,8 +153,12 @@ mod tests {
         fs::write(finished.join("NeoGeoPort.exe"), b"").unwrap();
         fs::write(cleaned.join("CPS1Port.exe"), b"").unwrap();
         fs::write(tidy.join("CPS1Port.exe"), b"").unwrap();
+        let pce = root.join("PCE").join("Bonk-s-Revenge-USA");
+        fs::create_dir_all(&pce).unwrap();
+        fs::write(pce.join(PCE_MARKER), b"{}").unwrap();
         let games = find_games(&root);
-        assert_eq!(games.len(), 3, "{games:?}");
+        assert_eq!(games.len(), 4, "{games:?}");
+        assert_eq!(machine_of(&port_exe(&pce).unwrap()).family, "pce");
         assert!(port_exe(&root.join("Neo").join("Metal Slug")).is_some());
         assert_eq!(find_games(&cleaned), vec![cleaned.clone()]);
         let _ = fs::remove_dir_all(root);

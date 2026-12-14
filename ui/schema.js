@@ -32,6 +32,7 @@ const SDL_KEY_NAMES = (() => {
   return n;
 })();
 function keyName(v) {
+  if (String(v).includes(',')) return String(v).split(',').map(keyName).filter(k => k !== 'None').join(' / ') || 'None';
   const n = parseInt(v, 10);
   if (!n) return 'None';
   return SDL_KEY_NAMES[n] || 'Key ' + n;
@@ -109,6 +110,64 @@ const MACHINES = {
     ],
   },
 };
+// PC Engine (pcenginerecomp): its own host and settings.ini. Keys: [input.pN] key.<action> / pad.<action> as lists of
+// SDL scancodes / SDL gamepad buttons ("none"); [hotkeys] <name>_key / <name>_button. From its runtime/src/host_config.cpp
+// and desktop_input.cpp.
+const PCE_ACTIONS = [['i', 'I'], ['ii', 'II'], ['select', 'Select'], ['run', 'Run'], ['up', 'Up'], ['right', 'Right'],
+  ['down', 'Down'], ['left', 'Left'], ['iii', 'III (6-button pad)'], ['iv', 'IV'], ['v', 'V'], ['vi', 'VI']];
+const PCE_KEYS_P1 = ['29', '27', '225,229', '40', '82', '79', '81', '80', '4', '22', '7', '9'];
+const PCE_PAD_P1 = ['0', '1', '4', '6', '11', '14', '12', '13', '2', '3', '9', '10'];
+const PCE_PAD_OPTS = [['none', 'None']].concat(PAD_BUTTONS);
+function pceHotkey(id, label, key, button) {
+  return [{ s: 'hotkeys', k: id + '_key', label: label + ' — key', type: 'key', def: String(key) },
+    { s: 'hotkeys', k: id + '_button', label: label + ' — controller', type: 'padnum', none: '-1', def: String(button) }];
+}
+MACHINES.pce = {
+  buttons: [], rapid: [], players: 5, keys: [], pad: [],
+  // The settings of All Machines that mean the same in its ports (src/machines.rs shared_keys has the same list).
+  shared: ['video.fullscreen', 'video.window_scale', 'video.linear_filter', 'video.pacing_mode', 'video.perf_overlay',
+    'video.perf_overlay_position', 'audio.enabled', 'audio.volume', 'menu.opacity', 'menu.mouse_hide'],
+  playerRows: n => {
+    const s = 'input.p' + n;
+    return [
+      { s, k: 'gamepad', label: 'Controller', hint: 'Which one (the first is 0)', type: 'select', def: n === 1 ? '0' : '-1',
+        opts: [['-1', 'None']].concat([0, 1, 2, 3, 4].map(i => [String(i), 'Controller ' + (i + 1)])) },
+      { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 32767, step: 500, def: '16000' },
+      { heading: 'Keyboard' },
+      ...PCE_ACTIONS.map(([a, l], i) => ({ s, k: 'key.' + a, label: l, type: 'key', none: 'none', def: n === 1 ? PCE_KEYS_P1[i] : 'none' })),
+      { heading: 'Controller' },
+      ...PCE_ACTIONS.map(([a, l], i) => ({ s, k: 'pad.' + a, label: l, type: 'padnum', none: 'none', def: n === 1 ? PCE_PAD_P1[i] : 'none' })),
+    ];
+  },
+  extra: [
+    { id: 'pce-display', title: 'PC Engine Display & Menu', rows: [
+      { s: 'video', k: 'display_mode', label: 'Picture shape', type: 'select', def: '0',
+        opts: [['0', 'Integer scaling'], ['1', 'Square pixels'], ['2', '4:3'], ['3', '16:9']] },
+      { s: 'video', k: 'shader', label: 'Shader', type: 'select', def: '0',
+        opts: [['0', 'Off'], ['1', 'Sharp'], ['2', 'CRT'], ['3', 'Smooth'], ['4', 'LCD'], ['5', 'Monochrome'], ['6', 'CRT with mask']] },
+      { s: 'menu', k: 'game_dimming', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
+      { s: 'menu', k: 'load_hold_ms', label: 'Hold to load a state', type: 'range', min: 0, max: 10000, step: 250, unit: ' ms', def: '1500' },
+      { s: 'rapid_fire', k: 'presses_per_second', label: 'Rapid fire rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' },
+    ] },
+    { id: 'pce-hotkeys', title: 'PC Engine Hotkeys', rows: [
+      ...pceHotkey('menu', 'ESC menu', 41, 5),
+      ...pceHotkey('pause', 'Pause', 44, -1),
+      ...pceHotkey('fast_forward', 'Fast forward', 43, -1),
+      ...pceHotkey('fullscreen', 'Fullscreen', 68, -1),
+      ...pceHotkey('overlay', 'Performance overlay', 67, -1),
+      ...pceHotkey('save_state', 'Save state', 0, -1),
+      ...pceHotkey('load_state', 'Load state', 0, -1),
+    ] },
+  ],
+};
+
+// The All Machines categories as a machine takes them (some machines take only the settings that mean the same there).
+function commonFor(family) {
+  const shared = machineDef(family).shared;
+  return COMMON.map(c => ({ ...c, scope: '', rows: shared ? c.rows.filter(r => shared.includes(r.s + '.' + r.k)) : c.rows }))
+    .filter(c => c.rows.length);
+}
+
 const GENERIC_MACHINE = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [] };
 function machineDef(family) { return MACHINES[family] || GENERIC_MACHINE; }
 
@@ -190,7 +249,8 @@ function machineCategories(family, sub) {
   const def = machineDef(family);
   const cats = [];
   const players = (sub && def.playersBy && def.playersBy[sub]) || def.players;
-  for (let n = 1; n <= players; n++) cats.push({ id: 'p' + n, title: 'Controls — Player ' + n, scope: family, rows: playerRows(def, n, sub) });
+  for (let n = 1; n <= players; n++)
+    cats.push({ id: 'p' + n, title: 'Controls — Player ' + n, scope: family, rows: def.playerRows ? def.playerRows(n) : playerRows(def, n, sub) });
   if (def.rapid.length) cats.push({ id: 'rapid', title: 'Rapid Fire', scope: family, rows: def.rapid.map(b => (
     { s: 'rapid_fire', k: b, label: (BUTTON_LABEL[b] || 'Button ' + b) + ' rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' })) });
   for (const x of def.extra) if (!sub || !x.scope || x.scope === sub) cats.push({ ...x, scope: x.scope || family });

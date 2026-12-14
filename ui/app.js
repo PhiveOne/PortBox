@@ -393,6 +393,12 @@ function settingRow(row, ctx) {
       control = h('div', { class: 'rng' }, selectOf(PAD_BINDS, value, set),
         h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v), false) }, svg(ICON.pad)));
       break;
+    case 'padnum': {
+      const opts = row.none === '-1' ? [['-1', 'None']].concat(PAD_BUTTONS) : PCE_PAD_OPTS;
+      control = h('div', { class: 'rng' }, selectOf(opts, String(value).split(',')[0], set),
+        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, svg(ICON.pad)));
+      break;
+    }
     case 'shortcut':
       control = h('div', { class: 'rng' }, selectOf(SHORTCUT_BUTTONS, value, set),
         h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, svg(ICON.pad)));
@@ -425,7 +431,7 @@ function captureKey(row, set) {
     e.preventDefault();
     e.stopPropagation();
     if (e.code === 'Escape') return done();
-    if (e.code === 'Backspace') { done(); return set('0'); }
+    if (e.code === 'Backspace') { done(); return set(row.none || '0'); }
     const sc = SDL_KEYS[e.code];
     if (!sc) { $('.capture-hint', box).textContent = `${e.code} is not a key the ports know. Try another.`; return; }
     done();
@@ -531,7 +537,8 @@ function renderSettings(keepScroll = false) {
         onclick: () => { if (confirm('Clear every global setting? Each game then uses its own settings again.')) { globalCfg = {}; renderSettings(true); saveGlobal(); } } },
         'Use game settings for all'))),
     h('div', { class: 'intro', html:
-      'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports; ' +
+      'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports ' +
+      '(PC Engine ports, whose host differs, take its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
       'a machine\'s own (controls, options) reach only its ports. A setting left on <b>Game setting</b> lets each game use its own ' +
       '(the one in its ESC menu, or in its <b>⚙</b> panel in the library).' +
       `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now.` : 'Nothing is set globally yet: each game uses its own settings.'}` }))];
@@ -572,7 +579,8 @@ function foldersCard() {
     h('div', { class: 'card-head' }, h('h3', {}, 'Ports & Games'),
       h('div', { class: 'actions' }, h('button', { class: 'btn small primary', onclick: addByPicker }, 'Add…'))),
     h('div', { class: 'intro' }, 'Ports folders are searched for ports, and each port goes to its machine\'s tab by its program ' +
-      '(NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS). A recompiler project, its ' +
+      '(NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS); a PC Engine port by the ' +
+      'pce-dragdrop-port.json its script leaves, and it starts through that script, as its Play.bat does. A recompiler project, its ' +
       '.local\\ports, a folder of ports cleaned by Clean-Ports.ps1, or a folder of machine folders all work. A game folder is added ' +
       'on its own. Dropping folders on the window adds them too.'),
     h('div', { class: 'card-body' },
@@ -638,7 +646,7 @@ function playtime(s) {
 }
 
 function drawerCats(g) {
-  return COMMON.map(c => ({ ...c, scope: '' })).concat(machineCategories(g.family, g.board));
+  return commonFor(g.family).concat(machineCategories(g.family, g.board));
 }
 function fillDrawerHead() {
   const g = drawerGame;
@@ -772,6 +780,7 @@ async function mockApi(cmd, args) {
       ['nes', 'Nintendo NES', 'nes', 'NES', 'Castlevania', '1986', 'Konami', 'Platform', 'Castlevania', '', false],
       ['nes', 'Nintendo NES', 'nes', 'NES', 'Mega Man 2', '1988', 'Capcom', 'Platform', 'Mega Man', '', false],
       ['nes', 'Nintendo NES', 'nes', 'NES', 'The Legend of Zelda', '1986', 'Nintendo', 'Action Adventure', 'The Legend of Zelda', '', false],
+      ['pce', 'PC Engine', 'pce', 'PC Engine', "Bonk's Revenge", '1991', 'Red Company', 'Platform', 'Bonk', '', false],
     ].map(([family, family_name, board, board_name, title, year, developer, genre, series, set, pic], i) => ({
       id: family + '/' + title, folder: title, title, full_title: title, family, family_name, board, board_name, year, developer, genre, series, set,
       dir: 'C:\\ports\\' + title, image: pic ? shot('neogeorecomp', title) : null, added: false, has_settings: false, running: false,
