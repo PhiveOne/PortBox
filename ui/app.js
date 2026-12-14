@@ -29,6 +29,49 @@ const ICON = {
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
 };
 
+// ------------------------------------------------------------------------------------------------ themes
+// PortBox's own colours, and the five palettes of SuperWonders' overlay (SuperWonders-1.2.0, runtime/src/overlay/
+// overlay_ui.cpp kThemes, MIT; values copied as they are there). Each gives accent, accent2, text, text_dim, text_off,
+// panel, card, back_top, back_mid; the rest of PortBox's surfaces are mixed from those.
+const THEMES = [
+  { name: 'PortBox', note: 'Green on graphite', fixed: true },
+  { name: 'Obsidian', accent: [244, 91, 147], accent2: [122, 200, 255], text: [244, 246, 250], text_dim: [174, 180, 194], text_off: [106, 112, 128],
+    panel: [18, 20, 26], card: [25, 28, 36], back_top: [11, 13, 18], back_mid: [18, 21, 29] },
+  { name: 'Cobalt', accent: [79, 158, 255], accent2: [130, 217, 255], text: [244, 247, 252], text_dim: [172, 184, 204], text_off: [104, 116, 138],
+    panel: [15, 20, 29], card: [22, 29, 42], back_top: [10, 14, 21], back_mid: [16, 23, 35] },
+  { name: 'Emerald', accent: [52, 211, 153], accent2: [124, 236, 196], text: [243, 248, 246], text_dim: [170, 188, 180], text_off: [102, 120, 112],
+    panel: [16, 22, 20], card: [22, 32, 28], back_top: [10, 15, 13], back_mid: [16, 25, 21] },
+  { name: 'Amber', accent: [245, 158, 11], accent2: [252, 211, 77], text: [248, 246, 242], text_dim: [188, 180, 168], text_off: [120, 114, 104],
+    panel: [21, 19, 17], card: [30, 27, 23], back_top: [14, 12, 10], back_mid: [23, 20, 16] },
+  { name: 'Crimson', accent: [239, 68, 68], accent2: [252, 165, 165], text: [246, 246, 248], text_dim: [180, 180, 188], text_off: [112, 112, 120],
+    panel: [18, 18, 21], card: [26, 26, 32], back_top: [11, 11, 14], back_mid: [20, 18, 22] },
+];
+const rgb = c => `rgb(${c.map(Math.round).join(', ')})`;
+const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
+// The CSS variables of style.css :root for a theme (PortBox's own: none, the stylesheet's values stand).
+function themeVars(t) {
+  if (t.fixed) return {};
+  const lift = k => rgb(mixc(t.panel, t.text, k));
+  return {
+    '--bg': rgb(t.back_mid), '--bg-rgb': t.back_mid.join(', '), '--bg-2': rgb(mixc(t.back_mid, t.panel, .5)),
+    '--panel': rgb(t.card), '--panel-2': lift(.07), '--line': lift(.1),
+    '--bar-top': rgb(mixc(t.card, t.text, .02)), '--bar-bottom': rgb(t.panel), '--deep': rgb(t.back_top), '--field': rgb(t.back_top),
+    '--raise-1': lift(.05), '--raise-2': lift(.08), '--raise-3': lift(.12), '--raise-3b': lift(.15), '--raise-4': lift(.22),
+    '--text': rgb(t.text), '--text-2': rgb(t.text_dim), '--text-3': rgb(t.text_off),
+    '--accent': rgb(t.accent), '--accent-rgb': t.accent.join(', '), '--accent-2': rgb(t.accent2),
+  };
+}
+const ALL_THEME_VARS = Object.keys(themeVars(THEMES[1]));
+function applyTheme(name) {
+  const t = THEMES.find(x => x.name.toLowerCase() === String(name || '').toLowerCase()) || THEMES[0];
+  const root = document.documentElement.style;
+  for (const k of ALL_THEME_VARS) root.removeProperty(k);
+  for (const [k, v] of Object.entries(themeVars(t))) root.setProperty(k, v);
+  localStorage.setItem('portbox.theme', t.name); // shown at once next start, before the library loads
+  return t.name;
+}
+applyTheme(localStorage.getItem('portbox.theme'));
+
 // ------------------------------------------------------------------------------------------------ backend
 async function api(cmd, args = {}) {
   if (TAURI) return TAURI.core.invoke(cmd, args);
@@ -284,6 +327,7 @@ function updateHeadTitle() {
 async function loadLibrary() {
   try { library = await api('library'); }
   catch (e) { toast(String(e), true); }
+  if (library.theme !== undefined) applyTheme(library.theme);
   if (library.image_fill !== undefined) {
     const fill = String(library.image_fill).trim();
     const blur = fill.toLowerCase() === 'blur';
@@ -673,9 +717,10 @@ function renderSettings(keepScroll = false) {
     }
   }
   if (tab.id === 'portbox') {
-    cards.push(foldersCard(), tabsCard());
+    cards.push(foldersCard(), tabsCard(), appearanceCard());
     navItem('card-launcher-folders', 'Ports & Games');
     navItem('card-launcher-tabs', 'Machine Tabs');
+    navItem('card-appearance', 'Appearance');
   }
   $('#spanel').replaceChildren(...cards);
   if (keepScroll) scroller.scrollTop = y;
@@ -758,6 +803,31 @@ function tabsCard() {
       h('button', { class: 'switch' + (m.hidden ? '' : ' on'), title: 'Show this tab',
         onclick: () => save(order, m.hidden ? hidden.filter(x => x !== m.id) : hidden.concat(m.id)) })))
       : h('div', { class: 'list-row sub' }, 'No machines yet: add a ports folder.')));
+}
+
+// The themes, each shown as a small picture of PortBox in its colours; a click applies and saves it (theme in
+// data\portbox.json).
+function appearanceCard() {
+  const current = (THEMES.find(t => t.name.toLowerCase() === String(library.theme || '').toLowerCase()) || THEMES[0]).name;
+  const swatch = t => {
+    const v = { '--bg': '#121212', '--panel': '#1e1e1e', '--bar-top': '#1f1f1f', '--text': '#e8e8e8', '--text-3': '#6f6f6f', '--accent': '#76b900', '--accent-2': '#8fd400', ...themeVars(t) };
+    const style = Object.entries(v).map(([k, x]) => `${k}:${x}`).join(';');
+    return h('button', { class: 'theme-card' + (t.name === current ? ' on' : ''), style, title: `Use ${t.name}`,
+      onclick: async () => {
+        applyTheme(t.name);
+        try { await api('set_theme', { theme: t.name }); library.theme = t.name; renderSettings(true); }
+        catch (e) { toast(String(e), true); }
+      } },
+      h('div', { class: 'theme-pic' },
+        h('div', { class: 'tp-bar' }, h('span', { class: 'tp-logo' }), h('span', { class: 'tp-tab on' }), h('span', { class: 'tp-tab' }), h('span', { class: 'tp-tab' })),
+        h('div', { class: 'tp-tiles' }, h('span', {}), h('span', { class: 'on' }), h('span', {}))),
+      h('div', { class: 'theme-name' }, h('span', { class: 'dot' }), t.name, t.name === current ? h('span', { class: 'now' }, 'In use') : null));
+  };
+  return h('div', { class: 'card', id: 'card-appearance' },
+    h('div', { class: 'card-head' }, h('h3', {}, 'Appearance')),
+    h('div', { class: 'intro' }, 'PortBox\'s colours. Obsidian, Cobalt, Emerald, Amber and Crimson are the palettes of SuperWonders\' ' +
+      'overlay. The choice is kept as theme in data\\portbox.json.'),
+    h('div', { class: 'card-body theme-grid' }, THEMES.map(swatch)));
 }
 
 function updateSettingsNav() {
@@ -981,6 +1051,7 @@ async function mockApi(cmd, args) {
   };
   switch (cmd) {
     case 'library': return { machines: machines(), data_dir: '(browser preview)', added: [], removed: m.removed || [],
+      theme: localStorage.getItem('portbox.mock.theme') || 'PortBox',
       folders: [{ path: 'C:\\agent\\neogeorecomp\\.local\\ports', found: true, counts: { neogeo: 6 } },
         { path: 'C:\\agent\\capcomcps2recomp\\.local\\ports', found: true, counts: { cps: 5 } },
         { path: 'C:\\agent\\nesrecomp\\.local\\ports', found: true, counts: { nes: 3 } }], games: m.games };
@@ -992,6 +1063,7 @@ async function mockApi(cmd, args) {
     case 'restore_game': { m.removed = m.removed.filter(d => d !== args.dir); const g = m.gone.find(x => x.dir === args.dir); if (g) m.games.push(g); return; }
     case 'remove_pc_game': m.games = m.games.filter(x => x.id !== args.id); return;
     case 'pick_exe': throw 'Preview only: programs are picked in the built app.';
+    case 'set_theme': localStorage.setItem('portbox.mock.theme', args.theme); return;
     case 'set_tabs': m.tabs = { order: args.order, hidden: args.hidden }; localStorage.setItem('portbox.mock.tabs', JSON.stringify(m.tabs)); return;
     case 'toggle_favorite': { const g = m.games.find(x => x.id === args.id); g.favorite = !g.favorite; return g.favorite; }
     case 'launch': throw 'Preview only: games start from the built app.';

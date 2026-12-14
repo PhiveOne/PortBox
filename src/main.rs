@@ -75,6 +75,14 @@ struct Config {
     /// "rgb(20,20,20)") or "blur" (the picture itself, blurred and darkened). Only set in this file.
     #[serde(default = "default_image_fill")]
     image_fill: String,
+    /// The colours of PortBox: PortBox, Obsidian, Cobalt, Emerald, Amber or Crimson (Global Settings › PortBox ›
+    /// Appearance; ui/app.js THEMES).
+    #[serde(default = "default_theme")]
+    theme: String,
+}
+
+fn default_theme() -> String {
+    "PortBox".into()
 }
 
 fn default_image_fill() -> String {
@@ -96,6 +104,7 @@ impl Default for Config {
             removed_games: Vec::new(),
             play_button_opacity: default_play_button_opacity(),
             image_fill: default_image_fill(),
+            theme: default_theme(),
         }
     }
 }
@@ -201,6 +210,7 @@ struct Library {
     data_dir: String,
     play_button_opacity: u8,
     image_fill: String,
+    theme: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -607,6 +617,7 @@ fn library(state: State<AppState>) -> Library {
         data_dir: state.data.to_string_lossy().into_owned(),
         play_button_opacity: cfg.play_button_opacity.min(100),
         image_fill: cfg.image_fill,
+        theme: cfg.theme,
     }
 }
 
@@ -821,6 +832,14 @@ fn remove_game(state: State<AppState>, id: String) -> Result<(), String> {
     } else if !cfg.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&g.dir)) {
         cfg.removed_games.push(g.dir.clone());
     }
+    state.save_config(&cfg)
+}
+
+/// Choose PortBox's colours (Global Settings › PortBox › Appearance).
+#[tauri::command]
+fn set_theme(state: State<AppState>, theme: String) -> Result<(), String> {
+    let mut cfg = state.config();
+    cfg.theme = theme;
     state.save_config(&cfg)
 }
 
@@ -1067,6 +1086,7 @@ fn main() {
             remove_pc_game,
             remove_game,
             restore_game,
+            set_theme,
             launch
         ])
         .run(tauri::generate_context!())
