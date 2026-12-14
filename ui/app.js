@@ -188,7 +188,8 @@ function welcome() {
 
 function tile(g) {
   const lp = libPrefs();
-  const img = g.image ? h('img', { src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' }) : h('div', { class: 'noshot' }, g.title);
+  const img = g.image ? [h('img', { class: 'fill', src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' }),
+    h('img', { src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' })] : h('div', { class: 'noshot' }, g.title);
   const second = lp.groupBy === 'genre' ? g.developer : g.genre;
   const meta = [g.year, prefs.view === 'cps' && lp.groupBy !== 'machine' ? g.board_name : null, second].filter(Boolean).join(' · ');
   const el = h('div', { class: 'tile', 'data-id': g.id, tabindex: '-1', title: g.full_title },
@@ -222,6 +223,14 @@ function updateHeadTitle() {
 async function loadLibrary() {
   try { library = await api('library'); }
   catch (e) { toast(String(e), true); }
+  if (library.image_fill !== undefined) {
+    const fill = String(library.image_fill).trim();
+    const blur = fill.toLowerCase() === 'blur';
+    document.body.classList.toggle('fill-blur', blur);
+    // Only a plain colour value: anything else falls back to black.
+    const color = !blur && /^[#a-zA-Z0-9(),.%\s]+$/.test(fill) && CSS.supports('color', fill) ? fill : '#000';
+    document.documentElement.style.setProperty('--image-fill', blur ? '#000' : color);
+  }
   if (library.play_button_opacity !== undefined)
     document.documentElement.style.setProperty('--play-opacity', String(library.play_button_opacity / 100));
   renderTabs();
@@ -683,7 +692,9 @@ function drawerCats(g) {
 function fillDrawerHead() {
   const g = drawerGame;
   const img = $('#d-img');
-  if (titleUrl(g)) { img.src = titleUrl(g); img.style.visibility = ''; } else { img.removeAttribute('src'); img.style.visibility = 'hidden'; }
+  for (const i of [img, $('#d-fill')]) {
+    if (titleUrl(g)) { i.src = titleUrl(g); i.style.visibility = ''; } else { i.removeAttribute('src'); i.style.visibility = 'hidden'; }
+  }
   $('#d-title').textContent = g.title;
   $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : g.developer;
   const chip = (k, v) => v ? h('span', { class: 'chip' }, k + ' ', h('b', {}, String(v))) : null;

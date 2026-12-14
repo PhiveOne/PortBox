@@ -64,6 +64,8 @@ setting in the game's ESC menu meanwhile. A crash's restore file is settled at t
 ## Files
 
 - `data\portbox.json` — ports folders, games added on their own, tab order, PC games, and `play_button_opacity`
-  (0–100, default 60: how strongly the green play button shows on a tile; set only here, read at the next refresh); `data\global.ini`; `data\library.json` —
+  (0–100, default 60: how strongly the green play button shows on a tile) and `image_fill` (what shows beside a picture
+  narrower than its tile, such as a vertical game's: a colour like `"#000000"` (the default) or `"#1a1a1a"`, or `"blur"` for a
+  blurred copy of the picture). These two are set only here and read at the next start or refresh (↻); `data\global.ini`; `data\library.json` —
   favorites, play count, last played, play time; `data\titlescreens\` — pictures chosen in PortBox.
 - `<port>\launcher-last-run.log` — the port's console output from its last launch.

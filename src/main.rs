@@ -68,6 +68,14 @@ struct Config {
     /// How strongly the green play button shows on a tile under the mouse, 0-100 (%). Only set in this file.
     #[serde(default = "default_play_button_opacity")]
     play_button_opacity: u8,
+    /// What shows beside a picture that is narrower than its tile (a vertical game's): a CSS colour ("#000000",
+    /// "rgb(20,20,20)") or "blur" (the picture itself, blurred and darkened). Only set in this file.
+    #[serde(default = "default_image_fill")]
+    image_fill: String,
+}
+
+fn default_image_fill() -> String {
+    "#000000".into()
 }
 
 fn default_play_button_opacity() -> u8 {
@@ -83,6 +91,7 @@ impl Default for Config {
             hidden_tabs: Vec::new(),
             pc_games: Vec::new(),
             play_button_opacity: default_play_button_opacity(),
+            image_fill: default_image_fill(),
         }
     }
 }
@@ -186,6 +195,7 @@ struct Library {
     games: Vec<Game>,
     data_dir: String,
     play_button_opacity: u8,
+    image_fill: String,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -560,6 +570,7 @@ fn library(state: State<AppState>) -> Library {
         games,
         data_dir: state.data.to_string_lossy().into_owned(),
         play_button_opacity: cfg.play_button_opacity.min(100),
+        image_fill: cfg.image_fill,
     }
 }
 
