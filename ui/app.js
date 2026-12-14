@@ -68,7 +68,7 @@ const isMachineView = () => prefs.view && prefs.view !== 'settings';
 function renderTabs() {
   const nav = $('#tabs');
   const tabs = shownMachines().map(m => h('button', { class: 'tab', 'data-view': m.id, title: m.boards.map(b => b[1]).join(', '),
-    onclick: () => showView(m.id) }, m.name, h('span', { class: 'n' }, String(m.count))));
+    onclick: () => { $('#search').value = ''; showView(m.id); } }, m.name, h('span', { class: 'n' }, String(m.count))));
   tabs.push(h('button', { class: 'tab settings-tab', 'data-view': 'settings', onclick: () => showView('settings') }, 'Global Settings'));
   nav.replaceChildren(...tabs);
   for (const t of nav.children) t.classList.toggle('active', t.dataset.view === prefs.view);
@@ -118,14 +118,16 @@ function syncLibTools() {
   $('#btn-fav-only').classList.toggle('on', lp.favOnly);
 }
 
+// A search looks through every game in PortBox, whatever tab is open; without one, the tab's machine is shown.
+const searchText = () => $('#search').value.trim().toLowerCase();
 function filteredGames() {
-  const q = $('#search').value.trim().toLowerCase();
+  const q = searchText();
   const lp = libPrefs();
   return library.games.filter(g => {
-    if (g.family !== prefs.view) return false;
+    if (!q && g.family !== prefs.view) return false;
     if (lp.favOnly && !g.favorite) return false;
     if (!q) return true;
-    return [g.title, g.full_title, g.developer, g.genre, g.series, g.year, g.set, g.board_name].some(s => (s || '').toLowerCase().includes(q));
+    return [g.title, g.full_title, g.developer, g.genre, g.series, g.year, g.set, g.board_name, g.family_name].some(s => (s || '').toLowerCase().includes(q));
   });
 }
 
@@ -140,8 +142,12 @@ function renderLibrary() {
     return;
   }
   const lp = libPrefs();
+  const searching = !!searchText();
+  $('#tabs').classList.toggle('searching', searching);
   const games = filteredGames().sort(SORTS[lp.sortBy] || SORTS.title);
-  const mode = GROUPS[lp.groupBy] || GROUPS.none;
+  // Search results are grouped by machine, in the tabs' order.
+  const order = library.machines.map(m => m.name);
+  const mode = searching ? { key: g => g.family_name } : GROUPS[lp.groupBy] || GROUPS.none;
   const groups = new Map();
   for (const g of games) {
     const k = mode.key(g);
@@ -149,6 +155,7 @@ function renderLibrary() {
     groups.get(k).push(g);
   }
   const names = [...groups.keys()].sort((a, b) => {
+    if (searching) return order.indexOf(a) - order.indexOf(b);
     if (a === mode.last || b === mode.first) return 1;
     if (b === mode.last || a === mode.first) return -1;
     if (a === '#') return -1;
@@ -159,11 +166,11 @@ function renderLibrary() {
   root.replaceChildren();
   for (const name of names) {
     const list = groups.get(name);
-    root.append(h('section', { class: 'group', 'data-name': lp.groupBy === 'none' ? 'All Games' : name, 'data-count': list.length },
+    root.append(h('section', { class: 'group', 'data-name': lp.groupBy === 'none' && !searching ? 'All Games' : name, 'data-count': list.length },
       h('h2', { class: 'section-title group-head' }, name, h('span', { class: 'count' }, String(list.length))),
       h('div', { class: 'grid' }, list.map(tile))));
   }
-  if (prefs.view === 'pc') {
+  if (prefs.view === 'pc' && !searching) {
     const last = root.lastElementChild?.querySelector('.grid');
     const add = h('div', { class: 'tile add-tile', title: 'Choose a game\'s program (.exe)', onclick: addExeByPicker }, '+ Add a PC game');
     if (last) last.append(add); else root.append(h('div', { class: 'grid' }, add));
@@ -171,8 +178,8 @@ function renderLibrary() {
   visibleTiles = [...root.querySelectorAll('.tile:not(.add-tile)')];
   focusIdx = keep ? visibleTiles.findIndex(t => t.dataset.id === keep) : -1;
   if (focusIdx >= 0) visibleTiles[focusIdx].classList.add('focus');
-  empty.textContent = 'No game matches.';
-  empty.classList.toggle('hidden', games.length > 0 || prefs.view === 'pc');
+  empty.textContent = searching ? 'No game in PortBox matches.' : 'No game matches.';
+  empty.classList.toggle('hidden', games.length > 0 || (prefs.view === 'pc' && !searching));
   updateHeadTitle();
 }
 
@@ -191,7 +198,9 @@ function tile(g) {
   const img = g.image ? [h('img', { class: 'fill', src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' }),
     h('img', { src: titleUrl(g), alt: '', loading: 'lazy', draggable: 'false' })] : h('div', { class: 'noshot' }, g.title);
   const second = lp.groupBy === 'genre' ? g.developer : g.genre;
-  const meta = [g.year, prefs.view === 'cps' && lp.groupBy !== 'machine' ? g.board_name : null, second].filter(Boolean).join(' · ');
+  const searching = !!searchText();
+  const machine = searching ? (g.family === 'cps' ? g.board_name : null) : prefs.view === 'cps' && lp.groupBy !== 'machine' ? g.board_name : null;
+  const meta = [g.year, machine, second].filter(Boolean).join(' · ');
   const el = h('div', { class: 'tile', 'data-id': g.id, tabindex: '-1', title: g.full_title },
     h('div', { class: 'shot' }, img,
       h('div', { class: 'badges' },
@@ -353,6 +362,9 @@ function navAction(a) {
 document.addEventListener('keydown', e => {
   if (capturing) return;
   const typing = e.target.matches('input[type=search], input[type=text], select');
+  if (e.key === 'Escape' && e.target.id === 'search' && e.target.value && !$('#drawer').classList.contains('open')) {
+    e.target.value = ''; renderLibrary(); return; // Esc in the search box ends the search
+  }
   if (e.key === 'Escape') { navAction('back'); return; }
   if (e.ctrlKey && e.key.toLowerCase() === 'f') { e.preventDefault(); if (!isMachineView()) cycleTab(1); $('#search').focus(); return; }
   if (e.ctrlKey && e.key === 'Tab') { e.preventDefault(); cycleTab(e.shiftKey ? -1 : 1); return; }

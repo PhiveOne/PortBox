@@ -279,6 +279,9 @@ body.fill-blur img.fill { display: block; }
 .tabs { overflow-x: auto; scrollbar-width: none; }
 .tab .n { margin-left: 7px; font-size: 11px; color: var(--text-3); letter-spacing: .5px; }
 .tab.settings-tab { margin-left: 10px; }
+/* While a search looks through every machine, no machine tab is the one shown. */
+.tabs.searching .tab.active:not(.settings-tab) { color: var(--text-2); }
+.tabs.searching .tab.active:not(.settings-tab)::after { opacity: 0; }
 .tab.settings-tab::before { content: ""; position: absolute; left: -6px; top: 18px; bottom: 18px; width: 1px; background: #333; }
 .snav .snav-group { padding: 18px 24px 6px; font: 600 11px var(--head-font); letter-spacing: 1.8px; color: var(--text-3); text-transform: uppercase; }
 .list-row { display: flex; align-items: center; gap: 12px; padding: 10px 22px; border-top: 1px solid #232323; min-height: 52px; }
