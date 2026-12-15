@@ -1,12 +1,12 @@
-# Rebuild PortBox: stop any running instance, cargo build, relaunch.
-# Usage: powershell -ExecutionPolicy Bypass -File C:\agent\PortBox\build.ps1
+# Rebuild the RELEASE PortBox: stop any running instance, cargo build --release, relaunch.
+# Usage: powershell -ExecutionPolicy Bypass -File C:\agent\PortBox\build-release.ps1
 # Add -NoRun to rebuild without launching the app afterwards.
 param([switch]$NoRun)
 
 $ErrorActionPreference = 'Stop'
-$exe = Join-Path $PSScriptRoot 'target\debug\PortBox.exe'
+$exe = Join-Path $PSScriptRoot 'target\release\PortBox.exe'
 
-# A running PortBox locks the exe; cargo cannot replace it.
+# A running PortBox locks its exe; cargo cannot replace it. Debug and release share the name.
 $running = Get-Process PortBox -ErrorAction SilentlyContinue
 if ($running) {
   Write-Host ('Stopping running PortBox (PID ' + ($running.Id -join ', ') + ')...')
@@ -16,8 +16,8 @@ if ($running) {
 
 Push-Location $PSScriptRoot
 try {
-  Write-Host 'Building (cargo build)...'
-  cargo build
+  Write-Host 'Building (cargo build --release)...'
+  cargo build --release
   if ($LASTEXITCODE -ne 0) { throw "cargo build failed (exit code $LASTEXITCODE)" }
 } finally {
   Pop-Location
