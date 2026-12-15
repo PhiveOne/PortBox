@@ -112,7 +112,7 @@ function renderTabs() {
   const nav = $('#tabs');
   const tabs = shownMachines().map(m => h('button', { class: 'tab', 'data-view': m.id, title: m.boards.map(b => b[1]).join(', '),
     onclick: () => { $('#search').value = ''; showView(m.id); } }, m.name, h('span', { class: 'n' }, String(m.count))));
-  tabs.push(h('button', { class: 'tab settings-tab', 'data-view': 'settings', onclick: () => showView('settings') }, 'Global Settings'));
+  tabs.push(h('button', { class: 'tab settings-tab', 'data-view': 'settings', onclick: () => showView('settings') }, 'Settings'));
   nav.replaceChildren(...tabs);
   for (const t of nav.children) t.classList.toggle('active', t.dataset.view === prefs.view);
   for (const t of tabs.slice(0, -1)) t.addEventListener('pointerdown', e => dragTab(e, t));
@@ -548,7 +548,7 @@ function settingRow(row, ctx) {
   }
   let state = null;
   if (ctx.mode === 'global' && unset) state = h('span', { class: 'state game', title: 'Each game uses its own setting' }, 'Game setting');
-  if (locked) state = h('span', { class: 'state global', title: 'Global Settings decide this for every game' }, 'Global');
+  if (locked) state = h('span', { class: 'state global', title: 'Settings decide this for every game' }, 'Global');
   const canReset = ctx.mode === 'global' ? !unset : (!locked && own !== undefined && String(own) !== String(row.def));
   const reset = h('button', { class: 'reset', title: ctx.mode === 'global' ? 'Back to each game\'s own setting' : 'Back to the default',
     style: canReset ? '' : 'visibility:hidden', onclick: () => set(null) }, svg(ICON.reset));
@@ -637,7 +637,7 @@ function globalCtx(scope) {
 }
 async function saveGlobal() {
   try { await api('set_global', { values: globalCfg }); }
-  catch (e) { toast('Could not save Global Settings: ' + e, true); }
+  catch (e) { toast('Could not save Settings: ' + e, true); }
 }
 function setCount(cat) { return cat.rows.filter(r => r.s && globalCfg[scoped(cat.scope, r.s)]?.[r.k] !== undefined).length; }
 function clearCat(cat) { for (const r of cat.rows) if (r.s && globalCfg[scoped(cat.scope, r.s)]) delete globalCfg[scoped(cat.scope, r.s)][r.k]; }
@@ -794,7 +794,7 @@ function tabsCard() {
   return h('div', { class: 'card', id: 'card-launcher-tabs' },
     h('div', { class: 'card-head' }, h('h3', {}, 'Machine Tabs')),
     h('div', { class: 'intro' }, 'The order of the machines along the top (and of their tabs here): drag a tab along the top, or use the arrows. ' +
-      'It is saved as tab_order in data\\portbox.json. Global Settings stays last.'),
+      'It is saved as tab_order in data\\portbox.json. Settings stays last.'),
     h('div', { class: 'card-body' }, ms.length ? ms.map((m, i) => h('div', { class: 'list-row' },
       h('div', { class: 'order-btns' },
         h('button', { title: 'Move left', disabled: i === 0 ? true : null, onclick: () => move(i, -1) }, svg(ICON.up)),
@@ -843,7 +843,7 @@ function dataCard() {
   };
   const doImport = async () => {
     if (!confirm('Import PortBox\'s data from an export?\n\nIt replaces the ports folders, games, tab order, theme, favorites, play times, ' +
-      'Global Settings and chosen title screens. What is there now is kept in data\\backups\\ first.')) return;
+      'Settings and chosen title screens. What is there now is kept in data\\backups\\ first.')) return;
     try {
       const r = await api('import_data');
       if (!r) return;
@@ -859,7 +859,7 @@ function dataCard() {
         h('button', { class: 'btn small', onclick: doImport }, 'Import…'))),
     h('div', { class: 'intro', html:
       'One <b>.zip</b> holds all of PortBox\'s data: its ports folders and games (portbox.json: PC games, removed games, tab order, theme, ' +
-      'play button and picture settings), favorites and play times (library.json), Global Settings (global.ini), the title screens ' +
+      'play button and picture settings), favorites and play times (library.json), Settings (global.ini), the title screens ' +
       'you chose, and the library\'s view choices (grouping, sorting, tile size). <b>Import</b> replaces all of it; what was there ' +
       'is first kept in <b>data\\backups\\</b>. Folders are kept as paths, so an export moved to another PC finds its ports only ' +
       'where they are at the same places.' }));
@@ -924,8 +924,8 @@ async function openDrawer(g) {
   if (!drawerCats(g).some(c => c.id === drawerCat)) drawerCat = 'display';
   const pc = g.family === 'pc';
   $('#d-set-title').textContent = pc ? 'PC Game' : 'Game Settings';
-  $('#d-set-note').innerHTML = pc ? 'PortBox knows only what is here. The game keeps its own settings; Global Settings do not reach it.'
-    : 'These are this game\'s own settings. A setting chosen in <b>Global Settings</b> wins over the game\'s own and is shown locked here.';
+  $('#d-set-note').innerHTML = pc ? 'PortBox knows only what is here. The game keeps its own settings; PortBox\'s Settings do not reach it.'
+    : 'These are this game\'s own settings. A setting chosen in <b>Settings</b> wins over the game\'s own and is shown locked here.';
   if (pc) renderPcForm(); else renderDrawerSettings();
   $('#drawer').classList.add('open');
   $('#drawer-veil').classList.add('open');
@@ -1019,7 +1019,7 @@ function wire() {
     const g = drawerGame;
     if (!g) return;
     const where = g.family === 'pc' ? 'Its program and files stay where they are.'
-      : g.added ? 'Its folder stays where it is.' : 'Its folder stays; Global Settings › Ports & Games can bring it back.';
+      : g.added ? 'Its folder stays where it is.' : 'Its folder stays; Settings › Ports & Games can bring it back.';
     if (!confirm(`Remove ${g.title} from PortBox?\n\n${where} Nothing is deleted.`)) return;
     try { await api('remove_game', { id: g.id }); closeDrawer(); await loadLibrary(); toast(`Removed ${g.title} from PortBox. Nothing was deleted.`); }
     catch (e) { toast(String(e), true); }
