@@ -23,7 +23,6 @@ const ICON = {
   starOutline: 'M22 9.24l-7.19-.62L12 2 9.19 8.63 2 9.24l5.46 4.73L5.82 21 12 17.27 18.18 21l-1.63-7.03L22 9.24zM12 15.4l-3.76 2.27 1-4.28-3.32-2.88 4.38-.38L12 6.1l1.71 4.04 4.38.38-3.32 2.88 1 4.28L12 15.4z',
   gear: 'M19.14 12.94a7.07 7.07 0 0 0 0-1.88l2.03-1.58a.49.49 0 0 0 .12-.61l-1.92-3.32a.49.49 0 0 0-.59-.22l-2.39.96a7 7 0 0 0-1.62-.94l-.36-2.54a.48.48 0 0 0-.48-.41h-3.84a.48.48 0 0 0-.47.41l-.36 2.54a7.4 7.4 0 0 0-1.62.94l-2.39-.96a.48.48 0 0 0-.59.22L2.74 8.87a.47.47 0 0 0 .12.61l2.03 1.58a7.3 7.3 0 0 0 0 1.88l-2.03 1.58a.49.49 0 0 0-.12.61l1.92 3.32c.12.22.37.29.59.22l2.39-.96c.5.38 1.03.7 1.62.94l.36 2.54c.05.24.24.41.48.41h3.84c.24 0 .44-.17.47-.41l.36-2.54a7.4 7.4 0 0 0 1.62-.94l2.39.96c.22.08.47 0 .59-.22l1.92-3.32a.47.47 0 0 0-.12-.61l-2.01-1.58zM12 15.6A3.6 3.6 0 1 1 12 8.4a3.6 3.6 0 0 1 0 7.2z',
   reset: 'M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8z',
-  pad: 'M21 6H3a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h18a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2zm-10 7H8v3H6v-3H3v-2h3V8h2v3h3v2zm4.5 2a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3zm4-3a1.5 1.5 0 1 1 0-3 1.5 1.5 0 0 1 0 3z',
   up: 'M7.41 15.41L12 10.83l4.59 4.58L18 14l-6-6-6 6z',
   down: 'M7.41 8.59L12 13.17l4.59-4.58L18 10l-6 6-6-6z',
   close: 'M19 6.41L17.59 5 12 10.59 6.41 5 5 6.41 10.59 12 5 17.59 6.41 19 12 13.41 17.59 19 19 17.59 13.41 12z',
@@ -470,11 +469,12 @@ document.addEventListener('keydown', e => {
 });
 
 // Controller: d-pad / left stick move, A plays, Y details, X favorite, B back, LB/RB switch tabs. Only while this
-// window has the focus and no game runs, so playing a game never drives PortBox behind it.
+// window has the focus, no game runs and nothing is being captured, so playing a game or binding a setting never
+// drives PortBox behind it.
 const padState = { held: {}, next: {} };
 function pollPads(t) {
   requestAnimationFrame(pollPads);
-  if (!document.hasFocus() || library.games.some(g => g.running)) { padState.held = {}; return; }
+  if (capturing || !document.hasFocus() || library.games.some(g => g.running)) { padState.held = {}; return; }
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   const now = {};
   for (const p of pads) {
@@ -529,21 +529,16 @@ function settingRow(row, ctx) {
       break;
     }
     case 'key':
-      control = h('button', { class: 'bind', onclick: () => captureKey(row, set) }, keyName(value));
+      control = h('button', { class: 'bind', onclick: () => captureKey(row, ctx) }, keyName(value));
       break;
+    // Controller rows scan button presses like the keyboard rows scan keys: the button shows the current binding,
+    // clicking it opens the capture overlay, and a controller button pressed there binds the row.
     case 'padbind':
-      control = h('div', { class: 'rng' }, selectOf(PAD_BINDS, value, set),
-        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v), false) }, svg(ICON.pad)));
+      control = h('button', { class: 'bind', onclick: () => capturePad(row, set, false) }, displayValue(row, value));
       break;
-    case 'padnum': {
-      const opts = row.none === '-1' ? [['-1', 'None']].concat(PAD_BUTTONS) : PCE_PAD_OPTS;
-      control = h('div', { class: 'rng' }, selectOf(opts, String(value).split(',')[0], set),
-        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, svg(ICON.pad)));
-      break;
-    }
+    case 'padnum':
     case 'shortcut':
-      control = h('div', { class: 'rng' }, selectOf(SHORTCUT_BUTTONS, value, set),
-        h('button', { class: 'reset', title: 'Press a controller button', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, svg(ICON.pad)));
+      control = h('button', { class: 'bind', onclick: () => capturePad(row, v => set(v.replace('button:', '')), true) }, displayValue(row, value));
       break;
   }
   let state = null;
@@ -564,11 +559,17 @@ function selectOf(opts, value, set) {
   return s;
 }
 
-function captureKey(row, set) {
+// Capturing a key binding. Scans the keyboard — its scancode is what the ports' key fields hold — and, while the
+// overlay is open, the controller too: a button pressed there binds the row's controller counterpart (row.pad),
+// the way the ports' own pause-menu capture does (keyboard to <name>_key, controller to the pad binding).
+function captureKey(row, ctx) {
   const box = $('#capture');
+  const set = v => ctx.set(row.s, row.k, v);
   $('.capture-title', box).textContent = `Press a key for ${row.label}`;
   $('.capture-hint', box).textContent = 'Esc cancels · Backspace clears';
   box.classList.remove('hidden');
+  let live = true;
+  const done = () => { live = false; box.classList.add('hidden'); window.removeEventListener('keydown', capturing, true); capturing = null; };
   capturing = e => {
     e.preventDefault();
     e.stopPropagation();
@@ -579,18 +580,49 @@ function captureKey(row, set) {
     done();
     set(String(sc));
   };
-  const done = () => { box.classList.add('hidden'); window.removeEventListener('keydown', capturing, true); capturing = null; };
   window.addEventListener('keydown', capturing, true);
+  const pad = row.pad;
+  if (!pad) return;
+  $('.capture-hint', box).textContent = 'Esc cancels · Backspace clears · a controller button binds its controller row';
+  const before = new Set();
+  let first = true;
+  const tick = () => {
+    if (!live) return;
+    for (const p of [...(navigator.getGamepads?.() || [])].filter(Boolean)) {
+      p.buttons.forEach((b, i) => {
+        const id = p.index + ':' + i;
+        if (first) { if (b.pressed) before.add(id); return; }
+        if (!b.pressed) { before.delete(id); return; }
+        if (before.has(id) || !live) return;
+        const v = STD_TO_SDL[i];
+        if (!v) return;
+        const axis = !v.startsWith('button:');
+        if (axis && pad.type !== 'padbind') return;   // hotkeys and the PCE pads take buttons only
+        done();
+        // padbind rows store button:N / axis:x:+ like the pad capture does; hotkey and PCE rows store the bare number
+        ctx.set(pad.s, pad.k, pad.type === 'padbind' ? v : v.replace('button:', ''));
+      });
+    }
+    first = false;
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
 }
 
 function capturePad(row, set, buttonsOnly) {
   const box = $('#capture');
   $('.capture-title', box).textContent = `Press a controller button for ${row.label}`;
-  $('.capture-hint', box).textContent = 'Esc cancels';
+  $('.capture-hint', box).textContent = 'Esc cancels · Backspace clears';
   box.classList.remove('hidden');
   const before = new Set();
   let first = true;
-  const keyCancel = e => { if (e.code === 'Escape') { e.preventDefault(); e.stopPropagation(); done(); } };
+  const keyCancel = e => {
+    if (e.code !== 'Escape' && e.code !== 'Backspace') return;
+    e.preventDefault();
+    e.stopPropagation();
+    done();
+    if (e.code === 'Backspace') set(row.none || 'none');
+  };
   const done = () => { box.classList.add('hidden'); window.removeEventListener('keydown', keyCancel, true); capturing = null; };
   capturing = keyCancel;
   window.addEventListener('keydown', keyCancel, true);

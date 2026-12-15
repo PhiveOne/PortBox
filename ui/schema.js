@@ -128,8 +128,11 @@ const PCE_ACTIONS = [['i', 'I'], ['ii', 'II'], ['select', 'Select'], ['run', 'Ru
 const PCE_KEYS_P1 = ['29', '27', '225,229', '40', '82', '79', '81', '80', '4', '22', '7', '9'];
 const PCE_PAD_P1 = ['0', '1', '4', '6', '11', '14', '12', '13', '2', '3', '9', '10'];
 const PCE_PAD_OPTS = [['none', 'None']].concat(PAD_BUTTONS);
+// Key rows carry `pad`: the controller row a controller button pressed during their capture binds (captureKey),
+// as the ports' own pause-menu capture does — keyboard to <name>_key, controller to the pad's binding.
 function pceHotkey(id, label, key, button) {
-  return [{ s: 'hotkeys', k: id + '_key', label: label + ' — key', type: 'key', def: String(key) },
+  return [{ s: 'hotkeys', k: id + '_key', label: label + ' — key', type: 'key', def: String(key),
+      pad: { s: 'hotkeys', k: id + '_button', type: 'padnum' } },
     { s: 'hotkeys', k: id + '_button', label: label + ' — controller', type: 'padnum', none: '-1', def: String(button) }];
 }
 MACHINES.pce = {
@@ -144,7 +147,8 @@ MACHINES.pce = {
         opts: [['-1', 'None']].concat([0, 1, 2, 3, 4].map(i => [String(i), 'Controller ' + (i + 1)])) },
       { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 32767, step: 500, def: '16000' },
       { heading: 'Keyboard' },
-      ...PCE_ACTIONS.map(([a, l], i) => ({ s, k: 'key.' + a, label: l, type: 'key', none: 'none', def: n === 1 ? PCE_KEYS_P1[i] : 'none' })),
+      ...PCE_ACTIONS.map(([a, l], i) => ({ s, k: 'key.' + a, label: l, type: 'key', none: 'none', def: n === 1 ? PCE_KEYS_P1[i] : 'none',
+        pad: { s, k: 'pad.' + a, type: 'padnum' } })),
       { heading: 'Controller' },
       ...PCE_ACTIONS.map(([a, l], i) => ({ s, k: 'pad.' + a, label: l, type: 'padnum', none: 'none', def: n === 1 ? PCE_PAD_P1[i] : 'none' })),
     ];
@@ -193,7 +197,8 @@ function playerRows(def, n, sub) {
     { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: '25' },
     { heading: 'Keyboard' },
   ];
-  def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + b, label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0) }));
+  def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + b, label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0),
+    pad: { s, k: 'pad.' + b, type: 'padbind' } }));
   rows.push({ heading: 'Controller' });
   def.buttons.forEach((b, i) => rows.push({ s, k: 'pad.' + b, label: BUTTON_LABEL[b] || b, type: 'padbind', def: pad[i] || 'none' }));
   if (def.rapid.length) {
@@ -205,7 +210,8 @@ function playerRows(def, n, sub) {
 
 function hotkey(id, label, keyDef, btnDef) {
   return [
-    { s: 'controller.states', k: id + '_key', label: label + ' — key', type: 'key', def: String(keyDef) },
+    { s: 'controller.states', k: id + '_key', label: label + ' — key', type: 'key', def: String(keyDef),
+      pad: { s: 'controller.states', k: id, type: 'shortcut' } },
     { s: 'controller.states', k: id, label: label + ' — controller', type: 'shortcut', def: btnDef },
   ];
 }
@@ -278,6 +284,8 @@ function displayValue(row, v) {
     case 'select': { const o = row.opts.find(o => o[0] === String(v)); return o ? o[1] : v; }
     case 'key': return keyName(v);
     case 'padbind': { const o = PAD_BINDS.find(o => o[0] === v); return o ? o[1] : v; }
+    case 'padnum': { const opts = row.none === '-1' ? [['-1', 'None']].concat(PAD_BUTTONS) : PCE_PAD_OPTS;
+      const o = opts.find(o => o[0] === String(v)); return o ? o[1] : v; }
     case 'shortcut': { const o = SHORTCUT_BUTTONS.find(o => o[0] === v); return o ? o[1] : v; }
     case 'range': return (row.decimals ? Number(v).toFixed(row.decimals) : v) + (row.unit || '');
     default: return v;
