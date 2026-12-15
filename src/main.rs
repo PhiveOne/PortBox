@@ -291,10 +291,26 @@ fn default_config(home: &Path) -> Config {
     c
 }
 
+/// The picture in a folder's own `.titlescreen` subfolder, whatever it is called (the newest when there are several).
+fn own_titlescreen(dir: &Path) -> Option<PathBuf> {
+    let rd = fs::read_dir(dir.join(".titlescreen")).ok()?;
+    rd.flatten()
+        .map(|e| e.path())
+        .filter(|p| {
+            p.is_file()
+                && p.extension().map_or(false, |e| IMAGE_EXTS.contains(&e.to_string_lossy().to_lowercase().as_str()))
+        })
+        .max_by(|a, b| mtime(a).cmp(&mtime(b)).then_with(|| b.cmp(a)))
+}
+
 fn title_image(data: &Path, family: &str, dir: &Path, folder: &str) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     for ext in IMAGE_EXTS {
         candidates.push(data.join("titlescreens").join(family).join(format!("{folder}.{ext}")));
+    }
+    // A picture chosen in PortBox (above) wins; then the port's own `<port>\.titlescreen\`.
+    if let Some(own) = own_titlescreen(dir) {
+        candidates.push(own);
     }
     if let Some(parent) = dir.parent() {
         for ext in IMAGE_EXTS {
@@ -439,7 +455,13 @@ fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
     let key = pc_key(&pc.exe);
     let id = format!("pc/{key}");
     let title = if pc.title.trim().is_empty() { pc_default_title(&exe) } else { pc.title.trim().to_string() };
-    let image_path = IMAGE_EXTS.iter().map(|e| state.data.join("titlescreens").join("pc").join(format!("{key}.{e}"))).find(|p| p.is_file());
+    // A picture chosen in PortBox wins; then a `.titlescreen` folder in the program's folder or the two above it
+    // (a game's root, when its program sits in bin\ or Binaries\Win64\).
+    let image_path = IMAGE_EXTS
+        .iter()
+        .map(|e| state.data.join("titlescreens").join("pc").join(format!("{key}.{e}")))
+        .find(|p| p.is_file())
+        .or_else(|| exe.parent().and_then(|d| d.ancestors().take(3).find_map(own_titlescreen)));
     Game {
         image: image_path.as_ref().map(|p| format!("{}?v={}", urlencode(&id), mtime(p))),
         full_title: title.clone(),
@@ -1293,6 +1315,31 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn own_titlescreen_folder() {
+        let root = std::env::temp_dir().join(format!("pb-own-title-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let port = root.join("ports").join("Some Game (USA)");
+        fs::create_dir_all(port.join(".titlescreen")).unwrap();
+        assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), None);
+        fs::write(port.join(".titlescreen").join("notes.txt"), b"x").unwrap();
+        fs::write(port.join(".titlescreen").join("shot.PNG"), b"png").unwrap();
+        assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), Some(port.join(".titlescreen").join("shot.PNG")));
+        // A picture chosen in PortBox still wins.
+        fs::create_dir_all(data.join("titlescreens").join("snes")).unwrap();
+        fs::write(data.join("titlescreens").join("snes").join("Some Game (USA).jpg"), b"jpg").unwrap();
+        assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), Some(data.join("titlescreens").join("snes").join("Some Game (USA).jpg")));
+        // A PC game's root: the program may sit two folders down.
+        let game = root.join("pc").join("Game");
+        let bin = game.join("Binaries").join("Win64");
+        fs::create_dir_all(&bin).unwrap();
+        fs::create_dir_all(game.join(".titlescreen")).unwrap();
+        fs::write(game.join(".titlescreen").join("title.webp"), b"webp").unwrap();
+        assert_eq!(bin.ancestors().take(3).find_map(own_titlescreen), Some(game.join(".titlescreen").join("title.webp")));
+        let _ = fs::remove_dir_all(&root);
+    }
 
     /// cargo test -- --ignored --nocapture: how many of the real ports beside PortBox are known to meta.json.
     #[test]

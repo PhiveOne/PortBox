@@ -51,7 +51,9 @@ machines, no launching).
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
   back the removed games in it.
 - **Title screens:** `data\titlescreens\<machine>\<Title>.png` (set from a game's panel: *Title screen…*), else
-  `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png` in it.
+  any picture in the game's own `.titlescreen\` folder (the newest if there are several; for a PC game, in its
+  program's folder or the two above it), else `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png`
+  in it.
 - **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series
   from the tables in `tools/make_meta.py`; NES games listed there. Matched by folder name.
 
