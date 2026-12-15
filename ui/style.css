@@ -237,6 +237,9 @@ body.fill-blur img.fill { display: block; }
 .btn.primary { background: var(--accent); border-color: var(--accent); color: var(--deep); }
 .btn.primary:hover { background: var(--accent-2); }
 .btn.primary:disabled { background: var(--raise-3b); border-color: var(--raise-3b); color: #777; cursor: default; }
+/* A warning: an action that takes something away (Remove from PortBox). Red in every theme. */
+.btn.danger { background: rgba(229, 72, 77, .1); border-color: rgba(229, 72, 77, .55); color: #ff7b7f; }
+.btn.danger:hover { background: var(--danger); border-color: var(--danger); color: #fff; }
 .btn svg { width: 16px; height: 16px; }
 .btn.small { height: 30px; padding: 0 12px; font-size: 11.5px; }
 .text-in { height: 34px; background: var(--panel-2); border: 1px solid var(--line); border-radius: 6px; padding: 0 10px; outline: 0; width: 460px; user-select: text; }
