@@ -92,6 +92,16 @@ const MACHINES = {
       { s: 'console', k: 'show_overscan', label: 'Show overscan', hint: 'All 240 lines; off shows the 224 a television shows', ...onOff, def: '0' },
     ] }],
   },
+  // snesrecomp's drag-and-drop ports (runner/port/: input_map.c, app_config.c).
+  snes: {
+    buttons: ['A', 'B', 'X', 'Y', 'L', 'R', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B', 'X', 'Y'], players: 2,
+    keys: [[7, 22, 26, 4, 20, 8, 229, 40, 82, 81, 80, 79], [91, 89, 97, 95, 84, 85, 87, 88, 96, 90, 92, 94]],
+    pad: ['button:1', 'button:0', 'button:3', 'button:2', 'button:9', 'button:10', 'button:4', 'button:6', 'button:11',
+      'button:12', 'button:13', 'button:14'],
+    extra: [{ id: 'options', title: 'SNES Options', rows: [
+      { s: 'console', k: 'no_sprite_limit', label: 'Lift the sprite limit', hint: 'Draws every sprite on a line; not the console\'s own 32 per line', ...onOff, def: '0' },
+    ] }],
+  },
   cps: {
     buttons: CPS_BUTTONS, rapid: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'], players: 4, keys: CPS_KEYS, pad: CPS_PAD,
     playersBy: { cps3: 2 },

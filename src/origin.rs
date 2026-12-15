@@ -1,5 +1,5 @@
 //! Which machine a PC game was first made for, guessed from what lies beside its program: a ROM or disc image, a disc's
-//! header, or the folders a console's game is unpacked into. Only a guess for the Original Machine field, which the user
+//! header, or the folders a console's game is unpacked into. Only a guess for the Platform field, which the user
 //! can change.
 
 use std::collections::VecDeque;

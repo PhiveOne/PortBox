@@ -1,6 +1,6 @@
 //! Which machine a port is for, and where a port's program is.
 //!
-//! Every recompiler project here builds one program per game named `<Machine>Port.exe` (NeoGeoPort.exe, NesPort.exe,
+//! Every recompiler project here builds one program per game named `<Machine>Port.exe` (NeoGeoPort.exe, NesPort.exe, SnesPort.exe,
 //! CPS1Port.exe, CPS2Port.exe, Cps3Port.exe...). That name says the machine, wherever the port lies and whatever its
 //! folder is called, so a ports folder is sorted into machines without asking.
 //!
@@ -23,6 +23,7 @@ pub struct Machine {
 const KNOWN: &[(&str, &str, &str, &str, &str)] = &[
     ("neogeoport.exe", "neogeo", "Neo Geo", "neogeo", "Neo Geo"),
     ("nesport.exe", "nes", "Nintendo NES", "nes", "NES"),
+    ("snesport.exe", "snes", "Super Nintendo", "snes", "SNES"),
     ("cps1port.exe", "cps", "Capcom CPS", "cps1", "CPS-1"),
     ("cps2port.exe", "cps", "Capcom CPS", "cps2", "CPS-2"),
     ("cps3port.exe", "cps", "Capcom CPS", "cps3", "CPS-3"),

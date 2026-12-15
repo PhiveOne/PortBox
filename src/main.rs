@@ -777,7 +777,7 @@ fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
     let key = exe.to_string_lossy().into_owned();
     let mut cfg = state.config();
     if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
-        // Its original machine, when what lies beside it tells (the Original Machine field; the user can change it).
+        // Its original machine, when what lies beside it tells (the Platform field; the user can change it).
         let developer = origin::detect(&exe).map(|o| o.machine).unwrap_or_default();
         cfg.pc_games.push(PcGame { exe: key.clone(), developer, ..Default::default() });
     }

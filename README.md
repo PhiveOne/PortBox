@@ -20,7 +20,7 @@ machines, no launching).
 
 - **Tabs:** one per machine found, then GLOBAL SETTINGS. Drag a tab along the top to move it; its order (and which
   are shown) is also set in Global Settings › PortBox › Machine Tabs, and is kept as `tab_order` in `data\portbox.json`.
-- **Machine detection:** a port's program names its machine — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES,
+- **Machine detection:** a port's program names its machine — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, SnesPort.exe → Super Nintendo,
   CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3). Another `<Name>Port.exe` gets a tab
   called `<Name>`.
 - **PC Engine** (pcenginerecomp) ports have no `*Port.exe`: they run a shared `pce-consumer.exe` through
@@ -38,10 +38,10 @@ machines, no launching).
 - **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
   that tab, Global Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
   its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),
-  year, original machine, genre, series and launch options, all edited in the game's panel and kept in
-  `data\portbox.json` (the original machine as `developer`). It starts in its own folder, with the options passed as
+  year, platform, genre, series and launch options, all edited in the game's panel and kept in
+  `data\portbox.json` (the platform as `developer`). It starts in its own folder, with the options passed as
   typed; Global Settings never touch it, nor its files.
-  The original machine is guessed when a PC game is added, and by *Detect Original Machine* in its panel
+  The platform is guessed when a PC game is added, and by *Detect Platform* in its panel
   (`src/origin.rs`), from what lies beside the program, up to three folders down: a ROM (.z64, .sfc, .xex...), a disc
   image's header (GameCube, Wii, Xbox, PlayStation), a console's unpacked folders (`exefs` Switch, `sys\boot.bin`
   GameCube/Wii, `code`+`content` Wii U, `sce_sys` PS4), a MAME `.chd` (Arcade) or Triforce saves. Switch and Switch 2

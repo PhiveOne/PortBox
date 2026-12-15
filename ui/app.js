@@ -904,7 +904,7 @@ function fillDrawerHead() {
   $('#d-title').textContent = g.title;
   $('#d-sub').textContent = g.full_title !== g.title ? g.full_title : known(g.developer);
   const chip = (k, v) => v ? h('span', { class: 'chip' }, k + ' ', h('b', {}, String(v))) : null;
-  $('#d-chips').replaceChildren(...[chip('Machine', g.board_name), chip('Year', g.year), chip(g.family === 'pc' ? 'Original Machine' : 'Developer', known(g.developer)), chip('Genre', known(g.genre)),
+  $('#d-chips').replaceChildren(...[chip('Machine', g.board_name), chip('Year', g.year), chip(g.family === 'pc' ? 'Platform' : 'Developer', known(g.developer)), chip('Genre', known(g.genre)),
     chip('Series', g.series), chip('Set', g.set)].filter(Boolean));
   const play = $('#d-play');
   play.disabled = g.running;
@@ -947,19 +947,19 @@ function renderPcForm() {
   const form = h('div', { class: 'card pc-form' }, h('div', { class: 'card-body' },
     field('title', 'Title', g.title, 'Empty: the program\'s folder name'),
     field('year', 'Year', g.year),
-    field('developer', 'Original Machine', known(g.developer)),
+    field('developer', 'Platform', known(g.developer)),
     field('genre', 'Genre', known(g.genre), 'Groups it under Genre'),
     field('series', 'Series', g.series),
     field('args', 'Launch options', g.args, 'Passed to the program as typed, e.g. -windowed'),
     h('div', { class: 'row' }, h('div', { class: 'lbl' }, h('div', { class: 't' }, 'Program'), h('div', { class: 'h path', title: g.program }, g.program))),
     h('div', { class: 'actions' },
-      h('button', { class: 'btn', onclick: detect, title: 'Guess it from what lies beside the program: a ROM or disc image, or a console\'s unpacked folders' }, 'Detect Original Machine'),
+      h('button', { class: 'btn', onclick: detect, title: 'Guess it from what lies beside the program: a ROM or disc image, or a console\'s unpacked folders' }, 'Detect Platform'),
       h('button', { class: 'btn primary', onclick: savePc }, 'Save'))));
-  // Fills in Original Machine (not saved until Save).
+  // Fills in Platform (not saved until Save).
   async function detect() {
     try {
       const o = await api('detect_origin', { id: g.id });
-      if (!o) { toast('Nothing beside the program tells its original machine.'); return; }
+      if (!o) { toast('Nothing beside the program tells its platform.'); return; }
       form.querySelector('input[data-k="developer"]').value = o.machine;
       toast(`${o.machine}, from ${o.from}. Save to keep it.`);
     } catch (e) { toast(String(e), true); }
