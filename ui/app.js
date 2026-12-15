@@ -1046,6 +1046,7 @@ function wire() {
   const note = sessionStorage.getItem('portbox.toast');
   if (note) { sessionStorage.removeItem('portbox.toast'); setTimeout(() => toast(note), 300); }
   try { globalCfg = await api('get_global'); } catch (e) { globalCfg = {}; }
+  prefs.view = null; // PortBox opens on its first tab (in the tabs' order), not where it was left
   await loadLibrary();
 })();
 
