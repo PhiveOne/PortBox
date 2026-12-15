@@ -16,6 +16,7 @@
 mod ini;
 mod machines;
 mod meta;
+mod origin;
 
 use ini::{same_value, IniDoc, IniMap};
 use machines::{find_games, is_pce_marker, machine_of, port_exe, shared_keys};
@@ -776,7 +777,9 @@ fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
     let key = exe.to_string_lossy().into_owned();
     let mut cfg = state.config();
     if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
-        cfg.pc_games.push(PcGame { exe: key.clone(), ..Default::default() });
+        // Its original machine, when what lies beside it tells (the Original Machine field; the user can change it).
+        let developer = origin::detect(&exe).map(|o| o.machine).unwrap_or_default();
+        cfg.pc_games.push(PcGame { exe: key.clone(), developer, ..Default::default() });
     }
     state.save_config(&cfg)?;
     Ok(Added {
@@ -806,6 +809,14 @@ fn set_pc_game(state: State<AppState>, id: String, info: PcGame) -> Result<(), S
     let g = cfg.pc_games.iter_mut().find(|g| format!("pc/{}", pc_key(&g.exe)) == id).ok_or("no such PC game")?;
     *g = PcGame { exe: g.exe.clone(), ..info };
     state.save_config(&cfg)
+}
+
+/// Guess a PC game's original machine from what lies beside its program (the properties pane's Detect).
+#[tauri::command]
+fn detect_origin(state: State<AppState>, id: String) -> Result<Option<origin::Origin>, String> {
+    let cfg = state.config();
+    let g = cfg.pc_games.iter().find(|g| format!("pc/{}", pc_key(&g.exe)) == id).ok_or("no such PC game")?;
+    Ok(origin::detect(Path::new(&g.exe)))
 }
 
 /// Take a PC game out of PortBox (its program and files stay).
@@ -1270,6 +1281,7 @@ fn main() {
             remove_game,
             restore_game,
             set_theme,
+            detect_origin,
             export_data,
             import_data,
             launch

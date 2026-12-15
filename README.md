@@ -38,8 +38,14 @@ machines, no launching).
 - **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
   that tab, Global Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
   its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),
-  year, developer, genre, series and launch options, all edited in the game's panel and kept in `data\portbox.json`. It
-  starts in its own folder, with the options passed as typed; Global Settings never touch it, nor its files.
+  year, original machine, genre, series and launch options, all edited in the game's panel and kept in
+  `data\portbox.json` (the original machine as `developer`). It starts in its own folder, with the options passed as
+  typed; Global Settings never touch it, nor its files.
+  The original machine is guessed when a PC game is added, and by *Detect Original Machine* in its panel
+  (`src/origin.rs`), from what lies beside the program, up to three folders down: a ROM (.z64, .sfc, .xex...), a disc
+  image's header (GameCube, Wii, Xbox, PlayStation), a console's unpacked folders (`exefs` Switch, `sys\boot.bin`
+  GameCube/Wii, `code`+`content` Wii U, `sce_sys` PS4), a MAME `.chd` (Arcade) or Triforce saves. Switch and Switch 2
+  look alike, so both come out as Nintendo Switch; with nothing to go on the field stays for you.
 - **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
   ports folder is then listed in Global Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
