@@ -2,7 +2,9 @@
 
 Arcade (Neo Geo, CPS-1, CPS-2, CPS-3): set, title, year and maker of every set of those drivers, read from a MAME/Logiqx
 dat (default: ../ARCADE 0.289.dat beside PortBox); genre and series are listed here per parent set (clones take their
-parent's). NES: the games listed here, by title without the region.
+parent's). Without the dat the arcade section already in meta.json is kept. NES, SNES, Genesis and PC Engine: the games
+listed here, by title without the region (Genesis and PC Engine folders spell titles with dashes; src/meta.rs trims the
+region words off).
 
     python tools/make_meta.py ["path/to/ARCADE.dat"]
 """
@@ -150,6 +152,67 @@ NES = {
     'Kirby\'s Dream Land': (1992, 'HAL Laboratory', 'Platform', 'Kirby'),
 }
 
+# SNES: title (folder name without the region parentheses) -> year, developer, genre, series. A blank field is one
+# not worth guessing; the genre is what the "Group by" filter needs.
+SNES = {
+    'ActRaiser': (1990, 'Quintain', 'Action', 'ActRaiser'),
+    'Aero Fighters': (1993, '', "Shoot 'em Up", 'Aero Fighters'),
+    'Alcahest': (1993, 'HAL Laboratory', 'Action RPG', ''),
+    'Area 88': ('', '', "Shoot 'em Up", ''),
+    'BioMetal': (1993, 'Athena', "Shoot 'em Up", ''),
+    'Contra Spirits': ('', '', 'Run & Gun', 'Contra'),
+    'Darius Force': (1993, 'Taito', "Shoot 'em Up", 'Darius'),
+    'Darius Twin': (1991, 'Taito', "Shoot 'em Up", 'Darius'),
+    'F-Zero': (1990, 'Nintendo', 'Racing', 'F-Zero'),
+    'Gradius III': (1991, 'Konami', "Shoot 'em Up", 'Gradius'),
+    "Kirby's Dream Land 3": (1995, 'HAL Laboratory', 'Platform', 'Kirby'),
+    'Legend of Zelda, The - A Link to the Past': (1991, 'Nintendo', 'Action Adventure', 'The Legend of Zelda'),
+    'Ninja Gaiden Trilogy': (1995, '', 'Platform', 'Ninja Gaiden'),
+    'Parodius': (1994, 'Konami', "Shoot 'em Up", 'Parodius'),
+    'Phalanx - The Enforce Fighter A-144': (1991, '', "Shoot 'em Up", ''),
+    'Pilotwings': (1990, 'Nintendo', 'Simulation', ''),
+    "Pop'n TwinBee": (1993, 'Konami', "Shoot 'em Up", 'TwinBee'),
+    'R-Type III - The Third Lightning': (1993, 'Irem', "Shoot 'em Up", 'R-Type'),
+    'Raiden Densetsu': (1993, '', "Shoot 'em Up", 'Raiden'),
+    'Secret of Mana': (1993, 'Square', 'Action RPG', 'Mana'),
+    'Spriggan Powered': (1996, '', 'Run & Gun', ''),
+    'Star Fox': (1993, 'Nintendo', 'Action', 'Star Fox'),
+    'Super Aleste': (1992, 'Compile', "Shoot 'em Up", 'Aleste'),
+    'Super Castlevania IV': (1991, 'Konami', 'Platform', 'Castlevania'),
+    'Super E.D.F.': ('', '', 'Action', ''),
+    "Super Ghouls 'N Ghosts": (1991, 'Capcom', 'Platform', "Ghosts 'n Ghosts"),
+    'Super Mario Kart': (1992, 'Nintendo', 'Racing', 'Mario Kart'),
+    'Super Mario RPG - Legend of the Seven Stars': (1996, 'Square', 'RPG', 'Super Mario'),
+    'Super Mario World': (1990, 'Nintendo', 'Platform', 'Super Mario'),
+    "Super Mario World 2 - Yoshi's Island": (1995, 'Nintendo', 'Platform', 'Super Mario'),
+    'Super Metroid': (1994, 'Nintendo', 'Action Adventure', 'Metroid'),
+    "Super Punch-Out!!": (1994, 'Nintendo', 'Sports', "Punch-Out!!"),
+    'Super R-Type': (1991, '', "Shoot 'em Up", 'R-Type'),
+    'Super SWIV': ('', '', "Shoot 'em Up", ''),
+    'Teenage Mutant Ninja Turtles IV - Turtles in Time': (1991, 'Konami', "Beat 'em Up", 'Teenage Mutant Ninja Turtles'),
+    'Thunder Spirits': ('', '', "Shoot 'em Up", ''),
+    'Wild Guns': (1994, 'Natsume', 'Run & Gun', ''),
+}
+
+# Sega Genesis (segagenesisrecomp ports; folders spell the title with dashes and carry the region after it).
+GENESIS = {
+    'Aero Blasters': (1992, '', "Shoot 'em Up", 'Aero Fighters'),
+    'Arcus Odyssey': (1991, 'Ancient', 'Action RPG', 'Arcus'),
+    'Beyond Oasis': (1994, 'Ancient', 'Action Adventure', ''),
+    'Gaiares': (1990, '', "Shoot 'em Up", ''),
+    'Thunder Force III': (1990, 'Technosoft', "Shoot 'em Up", 'Thunder Force'),
+    'Thunder Force IV': (1992, 'Technosoft', "Shoot 'em Up", 'Thunder Force'),
+    'Vapor Trail': (1989, 'Comile', "Shoot 'em Up", ''),
+}
+
+# PC Engine (pcenginerecomp ports; same dash spelling as Genesis). Daimakai Mura: Capcom-licensed, (c) 1990 NEC
+# Avenues per its title screen, a side-on action platformer.
+PCE = {
+    '1941 Counter Attack': ('', 'Hudson Soft', "Shoot 'em Up", ''),
+    "Bonk's Adventure": (1989, 'Red Company', 'Platform', 'Bonk'),
+    'Daimakai Mura': (1990, 'Capcom', 'Platform', ''),
+}
+
 
 
 def invert(table, label):
@@ -164,42 +227,50 @@ def invert(table, label):
 
 def main():
     dat = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, '..', 'ARCADE 0.289.dat')
-    text = open(dat, encoding='utf-8').read()
-    genre = {**invert(NEOGEO_GENRE, 'Neo Geo genre'), **invert(CPS_GENRE, 'CPS genre')}
-    series = {**invert(NEOGEO_SERIES, 'Neo Geo series'), **invert(CPS_SERIES, 'CPS series')}
-    arcade = {}
-    pat = re.compile(r'<machine name="([^"]+)" sourcefile="([^"]+)"([^>]*)>\s*<description>([^<]*)</description>\s*'
-                     r'<year>([^<]*)</year>\s*<manufacturer>([^<]*)</manufacturer>')
-    for m in pat.finditer(text):
-        machine = DRIVERS.get(m.group(2))
-        if not machine:
-            continue
-        attrs = m.group(3)
-        if 'isbios="yes"' in attrs:
-            continue
-        clone = re.search(r'cloneof="([^"]+)"', attrs)
-        parent = clone.group(1) if clone else ''
-        root = parent or m.group(1)
-        e = {'title': html.unescape(m.group(4)), 'year': html.unescape(m.group(5)),
-             'developer': html.unescape(m.group(6)), 'machine': machine}
-        if parent:
-            e['parent'] = parent
-        if genre.get(root):
-            e['genre'] = genre[root]
-        if series.get(root):
-            e['series'] = series[root]
-        arcade[m.group(1)] = e
-    missing = [s for s in genre if s not in arcade]
-    if missing:
-        print('genre listed for sets not in the dat:', ' '.join(missing))
-    nes = {t: {'year': y, 'developer': d, 'genre': g, 'series': s} for t, (y, d, g, s) in NES.items()}
     out = os.path.join(ROOT, 'meta', 'meta.json')
+    arcade = {}
+    if os.path.exists(dat):
+        text = open(dat, encoding='utf-8').read()
+        genre = {**invert(NEOGEO_GENRE, 'Neo Geo genre'), **invert(CPS_GENRE, 'CPS genre')}
+        series = {**invert(NEOGEO_SERIES, 'Neo Geo series'), **invert(CPS_SERIES, 'CPS series')}
+        pat = re.compile(r'<machine name="([^"]+)" sourcefile="([^"]+)"([^>]*)>\s*<description>([^<]*)</description>\s*'
+                         r'<year>([^<]*)</year>\s*<manufacturer>([^<]*)</manufacturer>')
+        for m in pat.finditer(text):
+            machine = DRIVERS.get(m.group(2))
+            if not machine:
+                continue
+            attrs = m.group(3)
+            if 'isbios="yes"' in attrs:
+                continue
+            clone = re.search(r'cloneof="([^"]+)"', attrs)
+            parent = clone.group(1) if clone else ''
+            root = parent or m.group(1)
+            e = {'title': html.unescape(m.group(4)), 'year': html.unescape(m.group(5)),
+                 'developer': html.unescape(m.group(6)), 'machine': machine}
+            if parent:
+                e['parent'] = parent
+            if genre.get(root):
+                e['genre'] = genre[root]
+            if series.get(root):
+                e['series'] = series[root]
+            arcade[m.group(1)] = e
+        missing = [s for s in genre if s not in arcade]
+        if missing:
+            print('genre listed for sets not in the dat:', ' '.join(missing))
+    else:
+        # No dat: the arcade section does not change often, so keep what meta.json already has.
+        with open(out, encoding='utf-8') as f:
+            arcade = json.load(f).get('arcade', {})
+        print('no dat at', dat, '- keeping the arcade section already in meta.json')
+    titles = lambda table: {t: {'year': y, 'developer': d, 'genre': g, 'series': s} for t, (y, d, g, s) in table.items()}
     with open(out, 'w', encoding='utf-8') as f:
-        json.dump({'arcade': arcade, 'nes': nes}, f, ensure_ascii=False, separators=(',', ':'), sort_keys=True)
+        json.dump({'arcade': arcade, 'nes': titles(NES), 'snes': titles(SNES),
+                   'genesis': titles(GENESIS), 'pce': titles(PCE)}, f, ensure_ascii=False,
+                  separators=(',', ':'), sort_keys=True)
     counts = {}
     for e in arcade.values():
         counts[e['machine']] = counts.get(e['machine'], 0) + 1
-    print(counts, len(nes), 'NES ->', out)
+    print(counts, len(NES), 'NES,', len(SNES), 'SNES,', len(GENESIS), 'Genesis,', len(PCE), 'PC Engine ->', out)
 
 
 if __name__ == '__main__':

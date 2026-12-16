@@ -1,5 +1,6 @@
 //! What a game is: its title, set, year, maker, genre and series, from meta/meta.json (tools/make_meta.py) by the port's
-//! folder name. Arcade folders are MAME's descriptions (":" written "_"), NES folders No-Intro names.
+//! folder name. Arcade folders are MAME's descriptions (":" written "_"), NES and SNES folders No-Intro names, Genesis
+//! and PC Engine folders the title with dashes and the region after them.
 
 use serde::Deserialize;
 use std::collections::HashMap;
@@ -37,6 +38,9 @@ fn year<'de, D: serde::Deserializer<'de>>(d: D) -> Result<String, D::Error> {
 struct File {
     arcade: HashMap<String, Entry>,
     nes: HashMap<String, Entry>,
+    snes: HashMap<String, Entry>,
+    genesis: HashMap<String, Entry>,
+    pce: HashMap<String, Entry>,
 }
 
 #[derive(Clone, Default)]
@@ -49,7 +53,8 @@ pub struct Meta {
     arcade: HashMap<String, Entry>,
     /// normalized title -> sets (exact description first)
     arcade_index: HashMap<String, Vec<String>>,
-    nes: HashMap<String, Entry>,
+    /// normalized titles of the non-arcade games (nes/snes/genesis/pce) -> entries
+    titles: HashMap<String, Entry>,
 }
 
 pub fn norm(t: &str) -> String {
@@ -102,12 +107,14 @@ impl Meta {
                 }
             }
         }
-        let mut nes = HashMap::new();
-        for (k, v) in f.nes {
-            nes.insert(norm(&clean_title(&k)), v.clone());
-            nes.insert(norm(&k), v);
+        let mut titles = HashMap::new();
+        for section in [f.nes, f.snes, f.genesis, f.pce] {
+            for (k, v) in section {
+                titles.insert(norm(&clean_title(&k)), v.clone());
+                titles.insert(norm(&k), v);
+            }
         }
-        Meta { arcade: f.arcade, arcade_index: idx, nes }
+        Meta { arcade: f.arcade, arcade_index: idx, titles }
     }
 
     /// The arcade set of a port folder, among the boards of `boards` (e.g. ["cps2"]).
@@ -134,17 +141,34 @@ impl Meta {
         None
     }
 
+    /// A nes or snes port folder: the title without its region parentheses ("Super Metroid (Japan, USA) (En,Ja)").
+    fn titled(&self, folder: &str) -> Option<Found> {
+        let t = clean_title(folder);
+        self.titles.get(&norm(&t)).or_else(|| self.titles.get(&norm(&folder_no_paren(folder)))).map(|e| Found {
+            set: String::new(),
+            entry: Entry { title: t, ..e.clone() },
+        })
+    }
+
+    /// A genesis or pce port folder, which spells the title with dashes and puts the region words after it
+    /// ("Thunder-Force-IV-Japan"): try the whole folder, then drop trailing words until one matches.
+    fn dashed(&self, folder: &str) -> Option<Found> {
+        let words: Vec<&str> = folder.split('-').collect();
+        for n in (1..=words.len()).rev() {
+            let t = words[..n].join(" ");
+            if let Some(e) = self.titles.get(&norm(&t)) {
+                return Some(Found { set: String::new(), entry: Entry { title: t, ..e.clone() } });
+            }
+        }
+        None
+    }
+
     pub fn find(&self, family: &str, board: &str, folder: &str) -> Option<Found> {
         match family {
             "neogeo" => self.arcade(folder, &["neogeo"]),
             "cps" => self.arcade(folder, &[board]).or_else(|| self.arcade(folder, &["cps1", "cps2", "cps3"])),
-            "nes" => {
-                let t = clean_title(folder);
-                self.nes.get(&norm(&t)).or_else(|| self.nes.get(&norm(&folder_no_paren(folder)))).map(|e| Found {
-                    set: String::new(),
-                    entry: Entry { title: t, ..e.clone() },
-                })
-            }
+            "nes" | "snes" => self.titled(folder),
+            "genesis" | "pce" => self.dashed(folder),
             _ => None,
         }
     }
@@ -171,5 +195,18 @@ mod tests {
         assert_eq!(m.find("neogeo", "neogeo", "Crossed Swords (ALM-002 ~ ALH-002)").unwrap().set, "crsword");
         assert_eq!(m.find("nes", "nes", "Castlevania (USA)").unwrap().entry.year, "1986");
         assert_eq!(m.find("nes", "nes", "Legend of Zelda, The (USA)").unwrap().entry.genre, "Action Adventure");
+        let f = m.find("snes", "snes", "Super Metroid (Japan, USA) (En,Ja)").unwrap();
+        assert_eq!((f.entry.genre.as_str(), f.entry.series.as_str()), ("Action Adventure", "Metroid"));
+        let f = m.find("snes", "snes", "Legend of Zelda, The - A Link to the Past (USA)").unwrap();
+        assert_eq!(f.entry.genre, "Action Adventure");
+        let f = m.find("genesis", "genesis", "Thunder-Force-IV-Japan").unwrap();
+        assert_eq!(f.entry.genre, "Shoot 'em Up");
+        let f = m.find("genesis", "genesis", "Beyond-Oasis-USA").unwrap();
+        assert_eq!(f.entry.title, "Beyond Oasis");
+        let f = m.find("pce", "pce", "Bonk-s-Adventure-USA").unwrap();
+        assert_eq!(f.entry.genre, "Platform");
+        let f = m.find("pce", "pce", "1941-Counter-Attack-Japan").unwrap();
+        assert_eq!(f.entry.genre, "Shoot 'em Up");
+        assert!(m.find("pce", "pce", "Some-Unlisted-Game-Japan").is_none());
     }
 }
