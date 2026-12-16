@@ -1466,4 +1466,34 @@ mod tests {
         assert!(!dir.join(RESTORE_FILE).exists());
         let _ = fs::remove_dir_all(dir);
     }
+
+    /// The whole launch path with machine-scoped settings, as `launch` runs it: a global.ini like the Settings page
+    /// writes, loaded the way `state.global()` loads it, then `global_for` + `apply_overrides` for one machine. The
+    /// machine's scoped sections must reach the game's settings.ini, other machines' must not, and quitting restores.
+    #[test]
+    fn machine_scoped_settings_reach_the_game_at_launch() {
+        let dir = std::env::temp_dir().join(format!("pb-scoped-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let global_ini = dir.join("global.ini");
+        fs::write(&global_ini, "[nes/input.p1]\npad.A = button:2\nkey.Select = 56\n\n[snes/console]\nno_sprite_limit = 1\n\n[cps2/board]\nfast_timing = 1\n").unwrap();
+        let global = IniDoc::load(&global_ini).to_map(); // exactly state.global()
+
+        // A NES port's own settings.ini, holding values that differ from the global layer.
+        let settings = dir.join("settings.ini");
+        fs::write(&settings, "[input.p1]\npad.A = button:0\npad.B = button:1\nkey.Select = 229\n\n[console]\nno_sprite_limit = 0\n").unwrap();
+
+        apply_overrides(&settings, &global_for(&global, "nes", "nes")).unwrap();
+        let during = IniDoc::load(&settings).to_map();
+        assert_eq!(during["input.p1"]["pad.A"], "button:2", "the machine's scoped binding reaches the game");
+        assert_eq!(during["input.p1"]["key.Select"], "56");
+        assert_eq!(during["input.p1"]["pad.B"], "button:1", "a key global leaves out keeps the game's own");
+        assert_eq!(during["console"]["no_sprite_limit"], "0", "another machine's scoped section does not leak in");
+
+        restore_overrides(&settings); // quitting
+        let after = IniDoc::load(&settings).to_map();
+        assert_eq!(after["input.p1"]["pad.A"], "button:0");
+        assert_eq!(after["input.p1"]["key.Select"], "229");
+        assert!(!dir.join(RESTORE_FILE).exists());
+        let _ = fs::remove_dir_all(dir);
+    }
 }
