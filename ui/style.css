@@ -194,6 +194,12 @@ body.fill-blur img.fill { display: block; }
 .snav.collapsed button.snav-fold svg { transform: rotate(180deg); }
 .spanel { max-width: 980px; padding: 22px 40px 60px; }
 .card { background: var(--panel); border: 1px solid #000; border-radius: 6px; box-shadow: 0 6px 16px rgba(0,0,0,.35); margin-bottom: 22px; }
+/* In the settings pane every card's head folds its body, so the pane can stay short. */
+.spanel .card-head { cursor: pointer; user-select: none; }
+.spanel .card-head .fold-ic { width: 18px; height: 18px; fill: var(--text-3); flex: none; transition: transform .18s; }
+.spanel .card-head:hover .fold-ic { fill: #fff; }
+.spanel .card.folded .card-head .fold-ic { transform: rotate(-90deg); }
+.spanel .card.folded .card-body { display: none; }
 .card-head { display: flex; align-items: center; gap: 12px; padding: 16px 22px; border-bottom: 1px solid var(--line); }
 .card-head h3 { margin: 0; font: 600 14px var(--head-font); letter-spacing: 1.8px; text-transform: uppercase; }
 .card-head .actions { margin-left: auto; display: flex; gap: 8px; }

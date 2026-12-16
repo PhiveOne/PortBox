@@ -80,6 +80,9 @@ struct Config {
     /// Appearance; ui/app.js THEMES).
     #[serde(default = "default_theme")]
     theme: String,
+    /// Cards folded shut on the settings pane, by card id (Global Settings; ui/app.js renderSettings).
+    #[serde(default)]
+    folded_sections: Vec<String>,
 }
 
 fn default_theme() -> String {
@@ -106,6 +109,7 @@ impl Default for Config {
             play_button_opacity: default_play_button_opacity(),
             image_fill: default_image_fill(),
             theme: default_theme(),
+            folded_sections: Vec::new(),
         }
     }
 }
@@ -212,6 +216,7 @@ struct Library {
     play_button_opacity: u8,
     image_fill: String,
     theme: String,
+    folded_sections: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -641,6 +646,7 @@ fn library(state: State<AppState>) -> Library {
         play_button_opacity: cfg.play_button_opacity.min(100),
         image_fill: cfg.image_fill,
         theme: cfg.theme,
+        folded_sections: cfg.folded_sections,
     }
 }
 
@@ -1059,6 +1065,14 @@ fn set_theme(state: State<AppState>, theme: String) -> Result<(), String> {
     state.save_config(&cfg)
 }
 
+/// Remember which cards on the settings pane are folded shut (by card id).
+#[tauri::command]
+fn set_folded(state: State<AppState>, sections: Vec<String>) -> Result<(), String> {
+    let mut cfg = state.config();
+    cfg.folded_sections = sections;
+    state.save_config(&cfg)
+}
+
 /// Bring back a port removed from PortBox.
 #[tauri::command]
 fn restore_game(state: State<AppState>, dir: String) -> Result<(), String> {
@@ -1303,6 +1317,7 @@ fn main() {
             remove_game,
             restore_game,
             set_theme,
+            set_folded,
             detect_origin,
             export_data,
             import_data,

@@ -85,6 +85,8 @@ function titleUrl(g) {
 // ------------------------------------------------------------------------------------------------ state
 const prefs = Object.assign({ tile: 280, view: null, lib: {} }, JSON.parse(localStorage.getItem('portbox.prefs') || '{}'));
 const savePrefs = () => localStorage.setItem('portbox.prefs', JSON.stringify(prefs));
+// Which settings cards are folded shut: kept in prefs and written to data\portbox.json, like theme and tab order.
+const saveFolded = () => { savePrefs(); api('set_folded', { sections: prefs.folded || [] }).catch(() => {}); };
 const libPrefs = () => (prefs.lib[prefs.view] ||= { groupBy: 'genre', sortBy: 'title', favOnly: false });
 let library = { machines: [], folders: [], added: [], games: [], data_dir: '' };
 let globalCfg = {};
@@ -327,6 +329,7 @@ async function loadLibrary() {
   try { library = await api('library'); }
   catch (e) { toast(String(e), true); }
   if (library.theme !== undefined) applyTheme(library.theme);
+  if (library.folded_sections) prefs.folded = library.folded_sections;
   if (library.image_fill !== undefined) {
     const fill = String(library.image_fill).trim();
     const blur = fill.toLowerCase() === 'blur';
@@ -725,7 +728,11 @@ function renderSettings(keepScroll = false) {
     onclick: () => { prefs.navCollapsed = !prefs.navCollapsed; savePrefs(); renderSettings(true); } },
     svg('M15.41 16.59L10.83 12l4.58-4.59L14 6l-6 6 6 6z'));
   nav.replaceChildren(h('div', { class: 'snav-top' }, h('div', { class: 'snav-title' }, tab.title), fold));
-  const navItem = (id, title, n) => nav.append(h('button', { 'data-card': id, onclick: () => $('#' + id).scrollIntoView({ behavior: 'smooth' }) },
+  const navItem = (id, title, n) => nav.append(h('button', { 'data-card': id, onclick: () => {
+    const card = $('#' + id);
+    if (card?.classList.contains('folded')) { card.classList.remove('folded'); prefs.folded = (prefs.folded || []).filter(x => x !== id); saveFolded(); }
+    card?.scrollIntoView({ behavior: 'smooth' });
+  } },
     title, n ? h('span', { class: 'n', title: `${n} set globally` }, String(n)) : null));
 
   const cards = [];
@@ -765,6 +772,21 @@ function renderSettings(keepScroll = false) {
     navItem('card-data', 'Import / Export');
   }
   $('#spanel').replaceChildren(...cards);
+  // Every card's head folds its body, so the pane stays short; the folded ids live in prefs and survive restarts.
+  for (const card of $('#spanel').children) {
+    const head = $('.card-head', card);
+    if (!head || !card.id) continue;
+    const fold = () => {
+      const folded = card.classList.toggle('folded');
+      prefs.folded = folded ? [...new Set([...(prefs.folded || []), card.id])] : (prefs.folded || []).filter(x => x !== card.id);
+      saveFolded();
+    };
+    head.addEventListener('click', e => { if (!e.target.closest('button') && !e.target.closest('.actions')) fold(); });
+    if ((prefs.folded || []).includes(card.id)) card.classList.add('folded');
+    const ic = svg(ICON.down);
+    ic.classList.add('fold-ic');
+    head.prepend(ic);
+  }
   if (keepScroll) scroller.scrollTop = y;
   updateSettingsNav();
 }
