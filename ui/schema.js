@@ -151,7 +151,7 @@ function pceHotkey(id, label, key, button) {
 }
 MACHINES.pce = {
   buttons: [], rapid: [], players: 5, keys: [], pad: [],
-  // The settings of All Machines that mean the same in its ports (src/machines.rs shared_keys has the same list).
+  // The Global settings that mean the same in its ports (src/machines.rs shared_keys has the same list).
   shared: ['video.fullscreen', 'video.window_scale', 'video.linear_filter', 'video.pacing_mode', 'video.perf_overlay',
     'video.perf_overlay_position', 'audio.enabled', 'audio.volume', 'menu.opacity', 'menu.mouse_hide'],
   playerRows: n => {
@@ -192,10 +192,11 @@ MACHINES.pce = {
 // PC Ports: any program; its settings are its own, so none of PortBox's reach it.
 MACHINES.pc = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [], shared: [] };
 
-// The All Machines categories as a machine takes them (some machines take only the settings that mean the same there).
-function commonFor(family) {
+// The Global categories as a machine takes them (some machines take only the settings that mean the same there).
+// scope: where the keys live in global.ini — '' for the global layer, the family for that machine's platform layer.
+function commonFor(family, scope = '') {
   const shared = machineDef(family).shared;
-  return COMMON.map(c => ({ ...c, scope: '', rows: shared ? c.rows.filter(r => shared.includes(r.s + '.' + r.k)) : c.rows }))
+  return COMMON.map(c => ({ ...c, scope, rows: shared ? c.rows.filter(r => shared.includes(r.s + '.' + r.k)) : c.rows }))
     .filter(c => c.rows.length);
 }
 

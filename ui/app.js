@@ -544,7 +544,10 @@ function settingRow(row, ctx) {
   }
   let state = null;
   if (ctx.mode === 'global' && unset) state = h('span', { class: 'state game', title: 'Each game uses its own setting' }, 'Game setting');
-  if (locked) state = h('span', { class: 'state global', title: 'Settings decide this for every game' }, 'Global');
+  const where = locked && ctx.where ? ctx.where(row.s, row.k) : '';
+  if (locked) state = h('span', { class: 'state global',
+    title: where === 'platform' ? 'This machine\'s tab in Settings decides it for every game of that machine' : 'Settings decide this for every game' },
+    where === 'platform' ? 'Platform' : 'Global');
   const canReset = ctx.mode === 'global' ? !unset : (!locked && own !== undefined && String(own) !== String(row.def));
   const reset = h('button', { class: 'reset', title: ctx.mode === 'global' ? 'Back to each game\'s own setting' : 'Back to the default',
     style: canReset ? '' : 'visibility:hidden', onclick: () => set(null) }, svg(ICON.reset));
@@ -676,17 +679,20 @@ async function saveGlobal() {
 function setCount(cat) { return cat.rows.filter(r => r.s && globalCfg[scoped(cat.scope, r.s)]?.[r.k] !== undefined).length; }
 function clearCat(cat) { for (const r of cat.rows) if (r.s && globalCfg[scoped(cat.scope, r.s)]) delete globalCfg[scoped(cat.scope, r.s)][r.k]; }
 
-// Sections of the settings page: every machine's shared settings, then each machine's own, then the launcher.
+// Sections of the settings page, in the order they apply: the global layer (every machine), then each machine's
+// platform layer (its own categories plus the shared ones, scoped to it), then the launcher.
 function settingsSections() {
-  const out = [{ id: 'all', title: 'All Machines', cats: COMMON.map(c => ({ ...c, scope: '' })) }];
+  const out = [{ id: 'all', title: 'Global', cats: COMMON.map(c => ({ ...c, scope: '' })) }];
   for (const m of library.machines) {
-    const cats = machineCategories(m.id, null).filter(c => !c.scope || c.scope === m.id || m.boards.some(b => b[0] === c.scope));
+    const cats = machineCategories(m.id, null)
+      .filter(c => !c.scope || c.scope === m.id || m.boards.some(b => b[0] === c.scope))
+      .concat(commonFor(m.id, m.id));
     if (cats.length) out.push({ id: m.id, title: m.name, cats });
   }
   return out;
 }
 
-// Global Settings has a tab per machine (All Machines first, PortBox last); the left nav lists the open tab's cards.
+// Global Settings has a tab per machine (Global first, PortBox last); the left nav lists the open tab's cards.
 function settingsTabs() {
   const tabs = settingsSections().map(sec => ({ id: sec.id, title: sec.title, sec }));
   tabs.push({ id: 'portbox', title: 'PortBox' });
@@ -709,7 +715,7 @@ function renderSettings(keepScroll = false) {
       t.title, n ? h('span', { class: 'n' }, String(n)) : null);
   });
   const sep = () => h('span', { class: 'sep' });
-  // All Machines | each machine | PortBox
+  // Global | each machine | PortBox
   $('#stabs').replaceChildren(btns[0], sep(), ...btns.slice(1, -1), ...(btns.length > 2 ? [sep()] : []), btns[btns.length - 1]);
   $('#stabs .active')?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
 
@@ -731,10 +737,11 @@ function renderSettings(keepScroll = false) {
           onclick: () => { if (confirm('Clear every global setting, on every machine? Each game then uses its own settings again.')) { globalCfg = {}; renderSettings(true); saveGlobal(); } } },
           'Use game settings for all'))),
       h('div', { class: 'intro', html:
-        'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>All Machines</b> settings reach every machine\'s ports ' +
-        '(PC Engine ports, whose host differs, take its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
-        'each machine\'s tab above holds its own (controls, options), which reach only its ports. A setting left on <b>Game setting</b> ' +
-        'lets each game use its own (the one in its ESC menu, or in its <b>⚙</b> panel in the library).' +
+        'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>Global</b> settings reach every machine\'s ports ' +
+        '(PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
+        'a machine\'s tab overrides the Global ones for its own ports — controls plus the same Display, Audio, Hotkeys & States, ' +
+        'Rewind and Menu & Cheats — and a game\'s <b>⚙</b> panel in the library overrides both for that one game. ' +
+        'A setting left on <b>Game setting</b> lets each game use its own (the one in its ESC menu).' +
         `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now, on all tabs.` : 'Nothing is set globally yet: each game uses its own settings.'}` })));
     navItem('card-intro', 'How settings apply');
   }
@@ -1019,7 +1026,9 @@ function renderDrawerSettings() {
     mode: 'game',
     names: machineDef(g.family).padNames || null,
     get: (s, k) => drawerCfg[s]?.[k],
-    global: (s, k) => globalCfg[scoped(cat.scope, s)]?.[k],
+    // A row locked by the platform layer shows that value; failing it, the global one.
+    global: (s, k) => globalCfg[scoped(g.family, s)]?.[k] ?? globalCfg[scoped(cat.scope, s)]?.[k],
+    where: (s, k) => (globalCfg[scoped(g.family, s)]?.[k] !== undefined ? 'platform' : 'global'),
     set: async (s, k, v) => {
       try {
         await api('set_game_settings', { id: g.id, values: { [s]: { [k]: v === null ? '' : String(v) } } });
