@@ -76,8 +76,8 @@ struct Config {
     /// "rgb(20,20,20)") or "blur" (the picture itself, blurred and darkened). Only set in this file.
     #[serde(default = "default_image_fill")]
     image_fill: String,
-    /// The colours of PortBox: PortBox, Obsidian, Cobalt, Emerald, Amber or Crimson (Global Settings › PortBox ›
-    /// Appearance; ui/app.js THEMES).
+    /// The colours of PortBox: PortBox, Obsidian, Cobalt, Emerald, Amber, Crimson, Gold or Silver (Global Settings ›
+    /// PortBox › Appearance; ui/app.js THEMES).
     #[serde(default = "default_theme")]
     theme: String,
     /// Cards folded shut on the settings pane, by card id (Global Settings; ui/app.js renderSettings).

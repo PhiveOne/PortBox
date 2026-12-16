@@ -256,12 +256,19 @@ const COMMON = [
     { s: 'controller.states', k: 'activation', label: 'Save / load buttons', type: 'select', def: 'direct',
       opts: [['direct', 'Save / load the slot'], ['selector', 'Open the state browser']] },
     { s: 'controller.states', k: 'load_hold', label: 'Hold to load', hint: '0 loads at once', type: 'range', min: 0, max: 10, step: 0.25, unit: ' s', def: '1.50', decimals: 2 },
+    { divider: true },
     ...hotkey('menu', 'ESC menu', 41, '5'),
+    { divider: true },
     ...hotkey('save', 'Save state', 0, 'original'),
+    { divider: true },
     ...hotkey('load', 'Load state', 0, 'original'),
+    { divider: true },
     ...hotkey('states', 'State browser', 64, 'original'),
+    { divider: true },
     ...hotkey('rewind', 'Rewind', 65, 'original'),
+    { divider: true },
     ...hotkey('ff', 'Fast forward', 43, 'original'),
+    { divider: true },
     ...hotkey('fullscreen', 'Fullscreen', 68, 'none'),
   ] },
   { id: 'rewind', title: 'Rewind', rows: [
@@ -269,7 +276,7 @@ const COMMON = [
     { s: 'rewind', k: 'depth', label: 'Snapshots kept', type: 'range', min: 4, max: 240, step: 1, def: '60' },
     { s: 'rewind', k: 'interval', label: 'Frames between snapshots', type: 'range', min: 1, max: 60, step: 1, def: '6' },
   ] },
-  { id: 'menu', title: 'Menu & Cheats', rows: [
+  { id: 'menu', title: 'In-Game Menu & Cheats', rows: [
     { s: 'menu', k: 'dim', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
     { s: 'menu', k: 'opacity', label: 'Menu opacity', type: 'range', min: 30, max: 100, step: 1, unit: '%', def: '90' },
     { s: 'menu', k: 'mouse_hide', label: 'Hide mouse in fullscreen after', type: 'range', min: 1, max: 10, step: 1, unit: ' s', def: '8' },

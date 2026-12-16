@@ -44,6 +44,10 @@ const THEMES = [
     panel: [21, 19, 17], card: [30, 27, 23], back_top: [14, 12, 10], back_mid: [23, 20, 16] },
   { name: 'Crimson', accent: [239, 68, 68], accent2: [252, 165, 165], text: [246, 246, 248], text_dim: [180, 180, 188], text_off: [112, 112, 120],
     panel: [18, 18, 21], card: [26, 26, 32], back_top: [11, 11, 14], back_mid: [20, 18, 22] },
+  { name: 'Gold', accent: [250, 204, 21], accent2: [254, 240, 138], text: [248, 247, 240], text_dim: [190, 187, 170], text_off: [122, 118, 102],
+    panel: [23, 22, 15], card: [32, 31, 21], back_top: [15, 15, 10], back_mid: [24, 23, 15] },
+  { name: 'Silver', accent: [203, 213, 225], accent2: [241, 245, 249], text: [245, 246, 248], text_dim: [181, 187, 197], text_off: [118, 124, 136],
+    panel: [24, 25, 28], card: [33, 34, 38], back_top: [15, 16, 18], back_mid: [20, 21, 24] },
 ];
 const rgb = c => `rgb(${c.map(Math.round).join(', ')})`;
 const mixc = (a, b, t) => a.map((v, i) => v + (b[i] - v) * t);
@@ -507,6 +511,7 @@ requestAnimationFrame(pollPads);
 // ctx: { mode: 'global' | 'game', get(s,k), set(s,k,value|null), global(s,k) }
 function settingRow(row, ctx) {
   if (row.heading) return h('div', { class: 'row heading' }, row.heading);
+  if (row.divider) return h('div', { class: 'row divider' });
   const own = ctx.get(row.s, row.k);
   const names = ctx.names || null; // a machine's console button names, for its pad rows
   const glob = ctx.mode === 'game' ? ctx.global(row.s, row.k) : undefined;
@@ -747,7 +752,7 @@ function renderSettings(keepScroll = false) {
         'A setting chosen here is used by <b>every game</b>, over the game\'s own. <b>Global</b> settings reach every machine\'s ports ' +
         '(PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); ' +
         'a machine\'s tab overrides the Global ones for its own ports — controls plus the same Display, Audio, Hotkeys & States, ' +
-        'Rewind and Menu & Cheats — and a game\'s <b>⚙</b> panel in the library overrides both for that one game. ' +
+        'Rewind and In-Game Menu & Cheats — and a game\'s <b>⚙</b> panel in the library overrides both for that one game. ' +
         'A setting left on <b>Game setting</b> lets each game use its own (the one in its ESC menu).' +
         `<br>${total ? `<b>${total}</b> setting${total > 1 ? 's are' : ' is'} set globally now, on all tabs.` : 'Nothing is set globally yet: each game uses its own settings.'}` })));
     navItem('card-intro', 'How settings apply');
@@ -890,7 +895,7 @@ function appearanceCard() {
   return h('div', { class: 'card', id: 'card-appearance' },
     h('div', { class: 'card-head' }, h('h3', {}, 'Appearance')),
     h('div', { class: 'intro' }, 'PortBox\'s colours. Obsidian, Cobalt, Emerald, Amber and Crimson are the palettes of SuperWonders\' ' +
-      'overlay. The choice is kept as theme in data\\portbox.json.'),
+      'overlay; Gold and Silver are PortBox\'s own. The choice is kept as theme in data\\portbox.json.'),
     h('div', { class: 'card-body theme-grid' }, THEMES.map(swatch)));
 }
 

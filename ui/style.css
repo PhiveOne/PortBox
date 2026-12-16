@@ -218,6 +218,11 @@ body.fill-blur img.fill { display: block; }
 .row .ctl .rng input { width: 180px; }
 .row .ctl .rng output { width: 64px; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
 .row.heading { min-height: 0; padding: 18px 22px 6px; background: none; border-top: 0; font: 600 12px var(--head-font); letter-spacing: 1.8px; color: var(--text-3); text-transform: uppercase; }
+/* A dim bar between entries that belong together (a hotkey and its controller button), e.g. Hotkeys & States.
+   Block, not the rows' flex layout, so the bar spans the card's width. */
+.row.divider { display: block; min-height: 0; padding: 0 22px; border-top: 0; background: none; }
+.row.divider::before { content: ""; display: block; height: 2px; margin: 9px 0; border-radius: 1px; background: var(--raise-3); }
+.row.divider + .row { border-top: 0; }
 .row.unset .ctl > :not(.reset):not(.state) { opacity: .45; }
 .row.unset .ctl > :not(.reset):not(.state):hover { opacity: .8; }
 .row .state { font: 700 10.5px var(--head-font); letter-spacing: 1.1px; text-transform: uppercase; padding: 3px 8px; border-radius: 4px; white-space: nowrap; }
