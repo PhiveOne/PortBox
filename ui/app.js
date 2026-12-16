@@ -505,6 +505,7 @@ requestAnimationFrame(pollPads);
 function settingRow(row, ctx) {
   if (row.heading) return h('div', { class: 'row heading' }, row.heading);
   const own = ctx.get(row.s, row.k);
+  const names = ctx.names || null; // a machine's console button names, for its pad rows
   const glob = ctx.mode === 'game' ? ctx.global(row.s, row.k) : undefined;
   const locked = glob !== undefined;
   const unset = ctx.mode === 'global' ? own === undefined : false;
@@ -534,7 +535,7 @@ function settingRow(row, ctx) {
     // Controller rows scan button presses like the keyboard rows scan keys: the button shows the current binding,
     // clicking it opens the capture overlay, and a controller button pressed there binds the row.
     case 'padbind':
-      control = h('button', { class: 'bind', onclick: () => capturePad(row, set, false) }, displayValue(row, value));
+      control = h('button', { class: 'bind', onclick: () => capturePad(row, set, false) }, displayValue(row, value, names));
       break;
     case 'padnum':
     case 'shortcut':
@@ -656,6 +657,7 @@ let saveTimer = null;
 function globalCtx(scope) {
   return {
     mode: 'global',
+    names: (scope && MACHINES[scope]?.padNames) || null, // console names only where the scope is a machine that has them
     get: (s, k) => globalCfg[scoped(scope, s)]?.[k],
     set: (s, k, v) => {
       const sec = scoped(scope, s);
@@ -1015,6 +1017,7 @@ function renderDrawerSettings() {
   const cat = cats.find(c => c.id === drawerCat) || cats[0];
   const ctx = {
     mode: 'game',
+    names: machineDef(g.family).padNames || null,
     get: (s, k) => drawerCfg[s]?.[k],
     global: (s, k) => globalCfg[scoped(cat.scope, s)]?.[k],
     set: async (s, k, v) => {
@@ -1116,6 +1119,8 @@ async function mockApi(cmd, args) {
       ['nes', 'Nintendo NES', 'nes', 'NES', 'Mega Man 2', '1988', 'Capcom', 'Platform', 'Mega Man', '', false],
       ['nes', 'Nintendo NES', 'nes', 'NES', 'The Legend of Zelda', '1986', 'Nintendo', 'Action Adventure', 'The Legend of Zelda', '', false],
       ['pce', 'PC Engine', 'pce', 'PC Engine', "Bonk's Revenge", '1991', 'Red Company', 'Platform', 'Bonk', '', false],
+      ['genesis', 'Sega Genesis', 'genesis', 'Genesis', 'Sonic the Hedgehog 2', '1992', 'Sega', 'Platform', 'Sonic', '', false],
+      ['genesis', 'Sega Genesis', 'genesis', 'Genesis', 'Ristar', '1995', 'Sega', 'Platform', '', '', false],
       ['pc', 'PC Ports', 'pc', 'PC', 'Celeste', '2018', 'Maddy Makes Games', 'Platform', '', '', false],
     ].map(([family, family_name, board, board_name, title, year, developer, genre, series, set, pic], i) => ({
       id: family + '/' + title, folder: title, title, full_title: title, family, family_name, board, board_name, year, developer, genre, series, set,

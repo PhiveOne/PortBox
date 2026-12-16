@@ -87,6 +87,8 @@ const MACHINES = {
     buttons: ['A', 'B', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B'], players: 2,
     keys: [[7, 22, 229, 40, 82, 81, 80, 79], [97, 95, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:4', 'button:6', 'button:11', 'button:12', 'button:13', 'button:14'],
+    // The pad's own words for its buttons (the ports' menus use them): A the east one, B the south one, Select, Start.
+    padNames: { '0': 'B', '1': 'A', '4': 'Select', '6': 'Start' },
     extra: [{ id: 'options', title: 'NES Options', rows: [
       { s: 'console', k: 'less_slowdown', label: 'Less slowdown', hint: 'More processor time a frame (MMC1, UxROM, MMC3); not the console\'s timing', ...onOff, def: '0' },
       { s: 'console', k: 'show_overscan', label: 'Show overscan', hint: 'All 240 lines; off shows the 224 a television shows', ...onOff, def: '0' },
@@ -98,9 +100,21 @@ const MACHINES = {
     keys: [[7, 22, 26, 4, 20, 8, 229, 40, 82, 81, 80, 79], [91, 89, 97, 95, 84, 85, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:3', 'button:2', 'button:9', 'button:10', 'button:4', 'button:6', 'button:11',
       'button:12', 'button:13', 'button:14'],
+    padNames: { '0': 'B', '1': 'A', '4': 'Select', '6': 'Start' }, // X and Y lie where Xbox puts them; only A and B swap.
     extra: [{ id: 'options', title: 'SNES Options', rows: [
       { s: 'console', k: 'no_sprite_limit', label: 'Lift the sprite limit', hint: 'Draws every sprite on a line; not the console\'s own 32 per line', ...onOff, def: '0' },
     ] }],
+  },
+  // segagenesisrecomp-fork's ports (runner/: input_map.c, app_config.c): twelve logical buttons (the 3-button core plus
+  // X/Y/Z/Mode). Its menu's own pad words are the Xbox ones, with BACK/START/DPAD UP spelling — padNames below.
+  genesis: {
+    buttons: ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start', 'X', 'Y', 'Z', 'Mode'],
+    rapid: ['A', 'B', 'C', 'X', 'Y', 'Z'], players: 2,
+    keys: [[82, 81, 80, 79, 29, 27, 6, 40, 4, 22, 7, 42], [12, 14, 13, 15, 17, 16, 54, 229, 24, 18, 19, 56]],
+    pad: ['button:11', 'button:12', 'button:13', 'button:14', 'button:1', 'button:0', 'button:2', 'button:6',
+      'button:3', 'button:9', 'button:10', 'button:4'],
+    padNames: { '4': 'BACK', '6': 'START', '11': 'DPAD UP', '12': 'DPAD DOWN', '13': 'DPAD LEFT', '14': 'DPAD RIGHT' },
+    extra: [],
   },
   cps: {
     buttons: CPS_BUTTONS, rapid: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'], players: 4, keys: CPS_KEYS, pad: CPS_PAD,
@@ -276,14 +290,26 @@ function machineCategories(family, sub) {
   return cats;
 }
 
-// Show a stored value as the control shows it.
-function displayValue(row, v) {
+// A machine's padNames: the console's own words for its controller buttons, so a NES port's A (the pad's east
+// button) reads "A" on that machine's pages instead of its Xbox name "B". Display only: the stored bind never changes.
+function padBindLabel(v, names) {
+  const o = PAD_BINDS.find(o => o[0] === v);
+  if (!o) return v;
+  if (names && typeof v === 'string' && v.startsWith('button:')) {
+    const n = names[v.slice(7)];
+    if (n) return n;
+  }
+  return o[1];
+}
+
+// Show a stored value as the control shows it. names: the machine's padNames, when the row is for one machine.
+function displayValue(row, v, names) {
   if (v === undefined || v === null || v === '') v = row.def;
   switch (row.type) {
     case 'toggle': return v !== '0' ? 'On' : 'Off';
     case 'select': { const o = row.opts.find(o => o[0] === String(v)); return o ? o[1] : v; }
     case 'key': return keyName(v);
-    case 'padbind': { const o = PAD_BINDS.find(o => o[0] === v); return o ? o[1] : v; }
+    case 'padbind': return padBindLabel(v, names);
     case 'padnum': { const opts = row.none === '-1' ? [['-1', 'None']].concat(PAD_BUTTONS) : PCE_PAD_OPTS;
       const o = opts.find(o => o[0] === String(v)); return o ? o[1] : v; }
     case 'shortcut': { const o = SHORTCUT_BUTTONS.find(o => o[0] === v); return o ? o[1] : v; }
