@@ -343,7 +343,7 @@ fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
     let named = dragdrop_marker(dir).and_then(|m| pce_rom_name(&m)).unwrap_or_else(|| folder.clone());
     let title = if e.title.is_empty() { clean_title(&named) } else { clean_title(&e.title) };
     let image_path = title_image(&state.data, &m.family, dir, &folder)
-        .or_else(|| Some(dir.join("work").join("capture-last-frame.png")).filter(|p| is_pce_marker(&exe) && p.is_file()));
+        .or_else(|| Some(dir.join("work").join("capture-last-frame.png")).filter(|p| m.family == "pce" && p.is_file()));
     let id = format!("{}/{}", m.family, folder);
     Some(Game {
         image: image_path.as_ref().map(|p| format!("{}?v={}", urlencode(&id), mtime(p))),

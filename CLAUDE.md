@@ -11,8 +11,9 @@ capcomcps1/2/3recomp...). README.md says what it does and how.
 - `tools/make_meta.py` — writes `meta/meta.json`; genre/series tables live there.
 
 Rules:
-- PC Engine ports are started through pcenginerecomp's `dragdrop/pce_dragdrop.py` (see README); their settings differ,
-  so `machines.rs shared_keys` and `schema.js MACHINES.pce.shared` must list the same shared keys.
+- PC Engine ports are `b\Release\PcePort.exe` (older ones, with only `pce-dragdrop-port.json`, start through
+  pcenginerecomp's `dragdrop/pce_dragdrop.py`; see README); their settings differ, so `machines.rs shared_keys` and
+  `schema.js MACHINES.pce.shared` must list the same shared keys.
 - The ports are not changed to suit PortBox: it only edits their settings.ini (and puts it back).
 - A machine's settings (keys, defaults) follow its project's runtime/host: when one changes there, change `ui/schema.js`.
 - `ui/schema.js MACHINES[x].padNames` renames a machine's controller buttons to the console's own words (NES/SNES: A the

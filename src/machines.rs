@@ -4,9 +4,9 @@
 //! CPS1Port.exe, CPS2Port.exe, Cps3Port.exe...). That name says the machine, wherever the port lies and whatever its
 //! folder is called, so a ports folder is sorted into machines without asking.
 //!
-//! pcenginerecomp is the exception: its ports run a shared `pce-consumer.exe` through its drag-and-drop script
-//! (`dragdrop/pce_dragdrop.py launch <port>`, which also rebuilds a moved port). Such a port is known by the
-//! `pce-dragdrop-port.json` that script leaves in it; that file stands for its program here.
+//! pcenginerecomp's ports are `b/Release/PcePort.exe` too. Ports it made before that layout ran a shared
+//! `pce-consumer.exe` through its drag-and-drop script (`dragdrop/pce_dragdrop.py launch <port>`); such a port is known
+//! by the `pce-dragdrop-port.json` that script leaves in it, which stands for its program here until it is repackaged.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -82,11 +82,10 @@ fn exe_in(dir: &Path) -> Option<PathBuf> {
 /// The port's program, in either layout: as the recompiler leaves it (`<Title>/b/Release/` or `<Title>/Release/`) or as
 /// Clean-Ports.ps1 leaves it (`<Title>/` itself).
 pub fn port_exe(dir: &Path) -> Option<PathBuf> {
-    let marker = dir.join(PCE_MARKER);
-    if marker.is_file() {
-        return Some(marker);
-    }
-    exe_in(dir).or_else(|| exe_in(&dir.join("Release"))).or_else(|| exe_in(&dir.join("b").join("Release")))
+    exe_in(dir)
+        .or_else(|| exe_in(&dir.join("Release")))
+        .or_else(|| exe_in(&dir.join("b").join("Release")))
+        .or_else(|| Some(dir.join(PCE_MARKER)).filter(|m| m.is_file())) // an older PC Engine port, run by its script
 }
 
 /// The game folders under `root`. A recompiler project or its `.local` stands for its `.local/ports`; a folder that is
@@ -157,9 +156,17 @@ mod tests {
         let pce = root.join("PCE").join("Bonk-s-Revenge-USA");
         fs::create_dir_all(&pce).unwrap();
         fs::write(pce.join(PCE_MARKER), b"{}").unwrap();
+        let packaged = root.join("PCE").join("Bonk-s-Adventure-USA");
+        fs::create_dir_all(packaged.join("b").join("Release")).unwrap();
+        fs::write(packaged.join(PCE_MARKER), b"{}").unwrap();
+        fs::write(packaged.join("b").join("Release").join("PcePort.exe"), b"").unwrap();
         let games = find_games(&root);
-        assert_eq!(games.len(), 4, "{games:?}");
+        assert_eq!(games.len(), 5, "{games:?}");
         assert_eq!(machine_of(&port_exe(&pce).unwrap()).family, "pce");
+        assert!(is_pce_marker(&port_exe(&pce).unwrap()));
+        let exe = port_exe(&packaged).unwrap();
+        assert!(!is_pce_marker(&exe) && exe.ends_with("b/Release/PcePort.exe"), "{exe:?}");
+        assert_eq!(machine_of(&exe).family, "pce");
         assert!(port_exe(&root.join("Neo").join("Metal Slug")).is_some());
         assert_eq!(find_games(&cleaned), vec![cleaned.clone()]);
         let _ = fs::remove_dir_all(root);
