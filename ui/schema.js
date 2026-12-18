@@ -125,6 +125,7 @@ const MACHINES = {
       'button:11', 'button:12', 'button:13', 'button:14'] },
     extra: [
       { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
+        { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter Alpha 1-3 fights, played as on the board; other games ignore it', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
         { s: 'board', k: 'no_spinners', label: 'No spinners', hint: 'Eco Fighters only', ...onOff, def: '0' },
       ] },
