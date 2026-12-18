@@ -129,6 +129,7 @@ const MACHINES = {
         { s: 'board', k: 'no_spinners', label: 'No spinners', hint: 'Eco Fighters only', ...onOff, def: '0' },
       ] },
       { id: 'cps3', title: 'CPS-3 Board', scope: 'cps3', rows: [
+        { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter III: made for it; JoJo, Red Earth: backgrounds only, scenes drawn for 4:3 show bars', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
         { s: 'board', k: 'region', label: 'Region', hint: 'The game\'s language follows it', type: 'select', def: '0',
           opts: [['0', 'The set\'s own'], ['1', 'Japan'], ['2', 'Asia'], ['3', 'Euro'], ['4', 'USA'], ['5', 'Hispanic']] },
