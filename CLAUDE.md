@@ -16,9 +16,16 @@ Rules:
   `schema.js MACHINES.pce.shared` must list the same shared keys.
 - The ports are not changed to suit PortBox: it only edits their settings.ini (and puts it back).
 - A machine's settings (keys, defaults) follow its project's runtime/host: when one changes there, change `ui/schema.js`.
-- `ui/schema.js MACHINES[x].padNames` renames a machine's controller buttons to the console's own words (NES/SNES: A the
-  east button, B the south one; Genesis: BACK/START/DPAD UP as its menu spells them) so its pages match the games' menus.
-  Display only — stored binds never change; machines without padNames (arcade, PC Engine) keep the Xbox names.
+- Controller button names are one set, shared with every port's in-game menu (which shows them in capitals):
+  `ui/schema.js PAD_BUTTONS`/`PAD_BINDS` (A, B, X, Y, Back, Start, LB, RB, LT, RT, L3, R3, D-pad Up, LS Left...) and the
+  ports' `pad_label` (`pm_pad_button_name` in Genesis, `button_name` in the PC Engine's desktop.cpp). `MACHINES[x].padNames`
+  swaps in the console's own letters where its pad has them — NES: right A, bottom B, Select; SNES: also top X, left Y,
+  shoulders L/R — and the NES/SNES runners' menus use the same. Display only: stored binds never change. A name changed
+  here must change in all of them.
+- Controller buttons are positions everywhere: PortBox reads the browser's standard gamepad (by position) and every
+  port reports face buttons by position too (SDL2 runners set `SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS` 0; the PC
+  Engine's SDL3 does it by default). So `button:0` is the bottom face button on any pad — a Switch Pro Controller's B,
+  an Xbox pad's A. A new runner must set the same hint, or a Nintendo controller's binds come out swapped.
 - Every machine family except PC has a `MACHINES` entry (neogeo, nes, snes, genesis, cps, pce), so each port gets a
   Global Settings tab and the launch-time precedence covers it. A new family needs one before its ports can be
   overridden globally.

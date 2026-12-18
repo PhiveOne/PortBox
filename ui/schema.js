@@ -38,11 +38,13 @@ function keyName(v) {
   return SDL_KEY_NAMES[n] || 'Key ' + n;
 }
 
-// SDL_GameControllerButton numbers (Xbox names) and the W3C standard gamepad's button indices that match them.
+// The same names every port's in-game menu shows (in capitals there). SDL_GameControllerButton numbers (Xbox names) and the W3C standard gamepad's button indices that match them. Both are
+// positions: the ports set SDL_HINT_GAMECONTROLLER_USE_BUTTON_LABELS to 0, so on a Nintendo controller button 0 is the
+// bottom button (printed B) there as here.
 const PAD_BUTTONS = [
-  ['0', 'A'], ['1', 'B'], ['2', 'X'], ['3', 'Y'], ['4', 'Back / View'], ['5', 'Guide'], ['6', 'Start / Menu'],
-  ['7', 'Left stick press (L3)'], ['8', 'Right stick press (R3)'], ['9', 'LB'], ['10', 'RB'],
-  ['11', 'D-pad Up'], ['12', 'D-pad Down'], ['13', 'D-pad Left'], ['14', 'D-pad Right'], ['15', 'Share / Misc'],
+  ['0', 'A'], ['1', 'B'], ['2', 'X'], ['3', 'Y'], ['4', 'Back'], ['5', 'Guide'], ['6', 'Start'],
+  ['7', 'L3'], ['8', 'R3'], ['9', 'LB'], ['10', 'RB'],
+  ['11', 'D-pad Up'], ['12', 'D-pad Down'], ['13', 'D-pad Left'], ['14', 'D-pad Right'], ['15', 'Misc'],
   ['16', 'Paddle 1'], ['17', 'Paddle 2'], ['18', 'Paddle 3'], ['19', 'Paddle 4'], ['20', 'Touchpad'],
 ];
 const STD_TO_SDL = { 0: 'button:0', 1: 'button:1', 2: 'button:2', 3: 'button:3', 4: 'button:9', 5: 'button:10',
@@ -50,9 +52,9 @@ const STD_TO_SDL = { 0: 'button:0', 1: 'button:1', 2: 'button:2', 3: 'button:3',
   13: 'button:12', 14: 'button:13', 15: 'button:14', 16: 'button:5' };
 const PAD_BINDS = [['none', 'None']]
   .concat(PAD_BUTTONS.map(([n, l]) => ['button:' + n, l]))
-  .concat([['axis:4:+', 'LT'], ['axis:5:+', 'RT'], ['axis:0:-', 'Left stick ←'], ['axis:0:+', 'Left stick →'],
-    ['axis:1:-', 'Left stick ↑'], ['axis:1:+', 'Left stick ↓'], ['axis:2:-', 'Right stick ←'], ['axis:2:+', 'Right stick →'],
-    ['axis:3:-', 'Right stick ↑'], ['axis:3:+', 'Right stick ↓']]);
+  .concat([['axis:4:+', 'LT'], ['axis:5:+', 'RT'], ['axis:0:-', 'LS Left'], ['axis:0:+', 'LS Right'],
+    ['axis:1:-', 'LS Up'], ['axis:1:+', 'LS Down'], ['axis:2:-', 'RS Left'], ['axis:2:+', 'RS Right'],
+    ['axis:3:-', 'RS Up'], ['axis:3:+', 'RS Down']]);
 // Hotkey buttons: a button number, none, or the Genesis ports' original shortcut.
 const SHORTCUT_BUTTONS = [['none', 'None'], ['original', 'Original shortcut']].concat(PAD_BUTTONS);
 
@@ -87,8 +89,8 @@ const MACHINES = {
     buttons: ['A', 'B', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B'], players: 2,
     keys: [[7, 22, 229, 40, 82, 81, 80, 79], [97, 95, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:4', 'button:6', 'button:11', 'button:12', 'button:13', 'button:14'],
-    // The pad's own words for its buttons (the ports' menus use them): A the east one, B the south one, Select, Start.
-    padNames: { '0': 'B', '1': 'A', '4': 'Select', '6': 'Start' },
+    // The pad's own words for its buttons (the ports' menus use them): A the east one, B the south one, Select.
+    padNames: { '0': 'B', '1': 'A', '4': 'Select' },
     extra: [{ id: 'options', title: 'NES Options', rows: [
       { s: 'console', k: 'less_slowdown', label: 'Less slowdown', hint: 'More processor time a frame (MMC1, UxROM, MMC3); not the console\'s timing', ...onOff, def: '0' },
       { s: 'console', k: 'show_overscan', label: 'Show overscan', hint: 'All 240 lines; off shows the 224 a television shows', ...onOff, def: '0' },
@@ -100,20 +102,20 @@ const MACHINES = {
     keys: [[7, 22, 26, 4, 20, 8, 229, 40, 82, 81, 80, 79], [91, 89, 97, 95, 84, 85, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:3', 'button:2', 'button:9', 'button:10', 'button:4', 'button:6', 'button:11',
       'button:12', 'button:13', 'button:14'],
-    padNames: { '0': 'B', '1': 'A', '4': 'Select', '6': 'Start' }, // X and Y lie where Xbox puts them; only A and B swap.
+    // The SNES pad mirrors Xbox's letters: A right, B bottom, X top, Y left; its shoulders are L and R.
+    padNames: { '0': 'B', '1': 'A', '2': 'Y', '3': 'X', '4': 'Select', '9': 'L', '10': 'R' },
     extra: [{ id: 'options', title: 'SNES Options', rows: [
       { s: 'console', k: 'no_sprite_limit', label: 'Lift the sprite limit', hint: 'Draws every sprite on a line; not the console\'s own 32 per line', ...onOff, def: '0' },
     ] }],
   },
   // segagenesisrecomp-fork's ports (runner/: input_map.c, app_config.c): twelve logical buttons (the 3-button core plus
-  // X/Y/Z/Mode). Its menu's own pad words are the Xbox ones, with BACK/START/DPAD UP spelling — padNames below.
+  // X/Y/Z/Mode). Its menu names the pad's buttons as every port does (PAD_BUTTONS), so it needs no padNames.
   genesis: {
     buttons: ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start', 'X', 'Y', 'Z', 'Mode'],
     rapid: ['A', 'B', 'C', 'X', 'Y', 'Z'], players: 2,
     keys: [[82, 81, 80, 79, 29, 27, 6, 40, 4, 22, 7, 42], [12, 14, 13, 15, 17, 16, 54, 229, 24, 18, 19, 56]],
     pad: ['button:11', 'button:12', 'button:13', 'button:14', 'button:1', 'button:0', 'button:2', 'button:6',
       'button:3', 'button:9', 'button:10', 'button:4'],
-    padNames: { '4': 'BACK', '6': 'START', '11': 'DPAD UP', '12': 'DPAD DOWN', '13': 'DPAD LEFT', '14': 'DPAD RIGHT' },
     extra: [],
   },
   cps: {
