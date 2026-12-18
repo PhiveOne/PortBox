@@ -124,6 +124,9 @@ const MACHINES = {
     padBy: { cps3: ['button:2', 'button:3', 'button:9', 'button:0', 'button:1', 'button:10', 'button:6', 'button:4',
       'button:11', 'button:12', 'button:13', 'button:14'] },
     extra: [
+      { id: 'cps1', title: 'CPS-1 Board', scope: 'cps1', rows: [
+        { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter II fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
+      ] },
       { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'CPS-2 fighting games: fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
