@@ -478,10 +478,12 @@ document.addEventListener('keydown', e => {
 // Controller: d-pad / left stick move, A plays, Y details, X favorite, B back, LB/RB switch tabs. Only while this
 // window has the focus, no game runs and nothing is being captured, so playing a game or binding a setting never
 // drives PortBox behind it.
-const padState = { held: {}, next: {} };
+// padMute: set when a capture ends, so the button that ended it (bound, or cancelled with) does nothing more here
+// until every pad action is let go; while capturing or muted the held buttons are tracked, never acted on.
+const padState = { held: {}, next: {}, mute: false };
 function pollPads(t) {
   requestAnimationFrame(pollPads);
-  if (capturing || !document.hasFocus() || library.games.some(g => g.running)) { padState.held = {}; return; }
+  if (!document.hasFocus() || library.games.some(g => g.running)) { padState.held = {}; return; }
   const pads = navigator.getGamepads ? [...navigator.getGamepads()].filter(Boolean) : [];
   const now = {};
   for (const p of pads) {
@@ -497,6 +499,11 @@ function pollPads(t) {
     if (b(3)) now.details = 1;
     if (b(4)) now.prevTab = 1;
     if (b(5)) now.nextTab = 1;
+  }
+  if (capturing || padState.mute) {
+    if (!capturing && !Object.keys(now).length) padState.mute = false;
+    padState.held = now;
+    return;
   }
   for (const a of Object.keys(now)) {
     const repeat = ['left', 'right', 'up', 'down'].includes(a);
@@ -574,6 +581,22 @@ function selectOf(opts, value, set) {
 // Capturing a key binding. Scans the keyboard — its scancode is what the ports' key fields hold — and, while the
 // overlay is open, the controller too: a button pressed there binds the row's controller counterpart (row.pad),
 // the way the ports' own pause-menu capture does (keyboard to <name>_key, controller to the pad binding).
+// Ending a capture: the press that ended it only binds (or cancels). Its key's auto-repeats and its keyup — which would
+// click the still-focused bind button for Space — are swallowed until it is released, and the pads stay muted until
+// their buttons are let go (pollPads).
+function endCapture(code) {
+  capturing = null;
+  padState.mute = true;
+  if (!code) return;
+  const eat = e => {
+    if (e.code !== code) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.type === 'keyup') { window.removeEventListener('keydown', eat, true); window.removeEventListener('keyup', eat, true); }
+  };
+  window.addEventListener('keydown', eat, true);
+  window.addEventListener('keyup', eat, true);
+}
 function captureKey(row, ctx) {
   const box = $('#capture');
   const set = v => ctx.set(row.s, row.k, v);
@@ -581,15 +604,15 @@ function captureKey(row, ctx) {
   $('.capture-hint', box).textContent = 'Esc cancels · Backspace clears';
   box.classList.remove('hidden');
   let live = true;
-  const done = () => { live = false; box.classList.add('hidden'); window.removeEventListener('keydown', capturing, true); capturing = null; };
+  const done = code => { live = false; box.classList.add('hidden'); window.removeEventListener('keydown', capturing, true); endCapture(code); };
   capturing = e => {
     e.preventDefault();
     e.stopPropagation();
-    if (e.code === 'Escape') return done();
-    if (e.code === 'Backspace') { done(); return set(row.none || '0'); }
+    if (e.code === 'Escape') return done(e.code);
+    if (e.code === 'Backspace') { done(e.code); return set(row.none || '0'); }
     const sc = SDL_KEYS[e.code];
     if (!sc) { $('.capture-hint', box).textContent = `${e.code} is not a key the ports know. Try another.`; return; }
-    done();
+    done(e.code);
     set(String(sc));
   };
   window.addEventListener('keydown', capturing, true);
@@ -629,13 +652,13 @@ function capturePad(row, set, buttonsOnly) {
   const before = new Set();
   let first = true;
   const keyCancel = e => {
-    if (e.code !== 'Escape' && e.code !== 'Backspace') return;
-    e.preventDefault();
+    e.preventDefault();   // other keys do nothing here: no click on the focused bind button, no navigation
     e.stopPropagation();
-    done();
+    if (e.code !== 'Escape' && e.code !== 'Backspace') return;
+    done(e.code);
     if (e.code === 'Backspace') set(row.none || 'none');
   };
-  const done = () => { box.classList.add('hidden'); window.removeEventListener('keydown', keyCancel, true); capturing = null; };
+  const done = code => { box.classList.add('hidden'); window.removeEventListener('keydown', keyCancel, true); endCapture(code); };
   capturing = keyCancel;
   window.addEventListener('keydown', keyCancel, true);
   const tick = () => {
