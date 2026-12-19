@@ -125,7 +125,7 @@ const MACHINES = {
       'button:11', 'button:12', 'button:13', 'button:14'] },
     extra: [
       { id: 'cps1', title: 'CPS-1 Board', scope: 'cps1', rows: [
-        { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter II fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
+        { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter II fights and Strider\'s stages shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
       ] },
       { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'CPS-2 fighting games: fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
