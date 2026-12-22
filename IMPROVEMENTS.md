@@ -5,7 +5,8 @@ what doing it takes. Remove an entry when it is done or dropped. Bugs go in `KNO
 
 Already done: everything the WebView2 PortBox did, with no WebView2. "Carried over" marks an idea from its list that still
 applies here. Added since (0.3.0, 21 Dec 2026): daily copies of the data, one window only, undo for *Use game settings*, closing a
-running game, *Open log*, a forgiving search, the unplayed filter and *Pick one for me*, and editing several PC games at once.
+running game, *Open log*, a forgiving search, the unplayed filter and *Pick one for me*, and editing the details
+of PC games and ports, one or several at once.
 
 ## Library and window
 
@@ -23,7 +24,7 @@ running game, *Open log*, a forgiving search, the unplayed filter and *Pick one 
 - **Rename a tab.** Only tabs made with *New platform...* have a name of their own. Add *Rename...* in Settings > PortBox >
   Platform Tabs, stored like `platform_names` but for any tab id. (Carried over.)
 - **Move many games at once.** *Platform...* works on one game; the ST-V ports took seven moves. Add *Move all of this tab to...*,
-  or let ports be picked with Ctrl+click as PC games are now. (Carried over.)
+  or put it beside *Edit...* when games are picked. (Carried over.)
 
 ## Settings
 

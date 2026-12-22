@@ -489,7 +489,7 @@ impl App {
             ui.horizontal_wrapped(|ui| {
                 let tab = if g.tab != g.family { g.tab_name.as_str() } else { "" };
                 let dev = if g.family == "pc" { "Original platform" } else { "Developer" };
-                for (k, v) in [("Platform", g.board_name.as_str()), ("Shown in", tab), ("Year", &g.year), (dev, known(&g.developer)), ("Genre", known(&g.genre)), ("Series", &g.series), ("Set", &g.set)] {
+                for (k, v) in [("Platform", g.platform.as_str()), ("Shown in", tab), ("Year", &g.year), (dev, known(&g.developer)), ("Genre", known(&g.genre)), ("Series", &g.series), ("Set", &g.set)] {
                     if v.is_empty() { continue }
                     let mut job = text::LayoutJob::simple_singleline(format!("{k} "), font(UI, 12.0), t.text2);
                     job.append(v, 0.0, TextFormat::simple(font(SEMI, 12.0), Color32::from_gray(221)));
@@ -508,7 +508,7 @@ impl App {
         let mut btns: Vec<(&str, Option<&'static str>, &str, u8)> = vec![if g.running { ("close", None, "Close game…", 2) } else { ("play", Some(PLAY), "Play", 1) }, ("fav", star, fav, 0), ("folder", None, "Open folder", 0)];
         if g.has_log { btns.push(("log", None, "Open log", 0)); }
         btns.extend([("image", None, "Title screen…", 0), ("platform", None, "Platform…", 0)]);
-        if pc { btns.push(("several", None, "Edit several…", 0)); }
+        btns.push(if pc { ("several", None, "Edit several…", 0) } else { ("edit", None, "Edit details…", 0) });
         btns.push(("remove", None, "Remove from PortBox", 2));
         let start = ui.cursor().min;
         let mut at = start;
@@ -522,6 +522,7 @@ impl App {
                 match id {
                     "play" => self.acts.push(Act::Play(gi)), "close" => self.acts.push(Act::AskClose(gi)), "fav" => self.acts.push(Act::Fav(gi)),
                     "folder" => self.acts.push(Act::OpenGame(gi)), "log" => self.acts.push(Act::OpenLog(g.id.clone())), "image" => self.acts.push(Act::PickImage(gi)),
+                    "edit" => self.acts.push(Act::EditOne(gi)),
                     "several" => { self.picked = None; self.acts.push(Act::Pick(gi)) }
                     "remove" => self.acts.push(Act::AskRemove(gi)), _ => {}
                 }

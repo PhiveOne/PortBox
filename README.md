@@ -81,8 +81,11 @@ tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
   finds Thunder Force, `final 1989` finds Final Fight.
 - **Unplayed** (beside the search) shows only games never started from PortBox. **Pick one for me** (the dice) opens the panel of
   a random game among those shown, never-played ones first.
-- **Several PC games at once:** the pencil beside the search (or Ctrl+click), pick tiles (Ctrl+A for all), then *Edit...* sets year, platform, genre or series
-  on all of them; what is left empty is not changed. Ports cannot be picked: their details come with PortBox. *Undo* puts it back.
+- **Editing details:** a port's panel has *Edit details...* for its title, year, platform name, developer, genre and series; a PC
+  game's panel has the same fields. For several games at once, the pencil beside the search (or Ctrl+click), pick tiles (Ctrl+A for
+  all), then *Edit...*; only the fields you change are changed, and *Undo* puts them back. A port's changes are kept as
+  `port_details` in `data\portbox.json`: an emptied field, or *Use PortBox's own*, brings back what PortBox knows by itself. The
+  platform here is only a name; *Platform...* moves the game to another tab, and neither changes its settings or its files.
 - **Close game...** in a running game's panel asks it to quit, and ends it after five seconds if it has not. **Open log** shows
   a port's last console output.
 - PortBox opens one window: starting it again brings the open one to the front.

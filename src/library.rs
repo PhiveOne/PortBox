@@ -18,7 +18,7 @@ fn group_of(g: &Game, by: &str) -> String {
         "developer" => or(&g.developer, "Unknown"),
         "letter" => sort_title(g).chars().next().map(|c| c.to_ascii_uppercase()).filter(|c| c.is_ascii_uppercase()).map_or("#".into(), |c| c.to_string()),
         "favorite" => if g.stats.favorite { "Favorites".into() } else { "Other Games".into() },
-        "machine" => g.board_name.clone(),
+        "machine" => g.platform.clone(),
         _ => "All Games".into(),
     }
 }
@@ -132,7 +132,7 @@ impl App {
                 let q = ui.interact(b, Id::new(("tile", &self.lib.games[g].id)), Sense::click());
                 if !modal && moved && q.contains_pointer() { self.focus = Some(g); }
                 if q.clicked() {
-                    // Ctrl+click never plays: it picks a PC game, and says why not for a port.
+                    // Ctrl+click never plays: it picks the game to edit.
                     let ctrl = crate::keys::ctrl_down() || ui.input(|i| i.modifiers.command || i.events.iter().any(|e| matches!(e, Event::PointerButton { modifiers, .. } if modifiers.command)));
                     self.acts.push(if self.picked.is_some() || ctrl { Act::Pick(g) } else { Act::Play(g) });
                 }
@@ -160,9 +160,9 @@ impl App {
         if w.icon_btn(next(36.0), Id::new("fav-only"), STAR, 18.0, lp.fav, "Favorites only") { np.fav = !np.fav; }
         if w.icon_btn(next(36.0), Id::new("unplayed-only"), UNPLAYED, 18.0, lp.unplayed, "Games never played only") { np.unplayed = !np.unplayed; self.to_top = true; }
         if w.icon_btn(next(36.0), Id::new("pick-one"), DICE, 18.0, false, "Pick a game for me, one never played if there is any") { self.acts.push(Act::PickOne); }
-        if tiles.iter().any(|x| self.lib.games[x.0].family == "pc") {
+        {
             let on = self.picked.is_some();
-            if w.icon_btn(next(36.0), Id::new("edit-several"), PENCIL, 18.0, on, "Edit several PC games at once (or Ctrl+click them)") { self.acts.push(if on { Act::PickEnd } else { Act::PickStart }); }
+            if w.icon_btn(next(36.0), Id::new("edit-several"), PENCIL, 18.0, on, "Edit games: title, year, genre... (or Ctrl+click them)") { self.acts.push(if on { Act::PickEnd } else { Act::PickStart }); }
         }
         // A narrow window keeps the choices and drops their names.
         let names = r.width() >= 1100.0;
@@ -190,7 +190,7 @@ impl App {
         ui.interact(b, Id::new("pick-bar"), Sense::click());
         ui.painter().rect_filled(b, 0, t.bg2);
         ui.painter().hline(b.x_range(), b.top(), Stroke::new(1.0, Color32::BLACK));
-        let s = match n { 0 => "Click the PC games to edit together".to_string(), 1 => "1 game picked".into(), n => format!("{n} games picked") };
+        let s = match n { 0 => "Click the games to edit".to_string(), 1 => "1 game picked".into(), n => format!("{n} games picked") };
         text(ui.painter(), b.left_center() + vec2(36.0, 0.0), Align2::LEFT_CENTER, &s, UI, 14.0, 0.0, t.text, 400.0);
         let mut x = b.right() - 36.0;
         for (label, kind, act) in [("Done", 0, Act::PickEnd), ("Pick all shown", 0, Act::PickAll), ("Edit…", 1, Act::EditPicked)] {
@@ -228,7 +228,7 @@ impl App {
         text(&p, pos2(b.left() + 12.0, s.bottom() + 11.0), Align2::LEFT_TOP, &g.title, SEMI, 13.5, 0.0, Color32::from_gray(240), b.width() - 24.0);
         let lp = self.lp();
         let searching = !self.search.trim().is_empty();
-        let machine = if g.tab != g.family || searching && g.family == "cps" || !searching && self.view == "cps" && lp.group != "machine" { g.board_name.as_str() } else { "" };
+        let machine = if g.tab != g.family || g.platform != g.board_name || searching && g.family == "cps" || !searching && self.view == "cps" && lp.group != "machine" { g.platform.as_str() } else { "" };
         let second = known(if lp.group == "genre" { &g.developer } else { &g.genre });
         let meta: Vec<&str> = [g.year.as_str(), machine, second].into_iter().filter(|s| !s.is_empty()).collect();
         text(&p, pos2(b.left() + 12.0, s.bottom() + 32.0), Align2::LEFT_TOP, &meta.join(" · "), UI, 12.0, 0.0, t.text3, b.width() - 24.0);
@@ -245,7 +245,6 @@ impl App {
             icon(&p, STAR, f.center(), 13.0, Color32::from_rgb(255, 212, 59));
         }
         if let Some(on) = self.picked.as_ref().map(|k| k.contains(&g.id)) {
-            if g.family != "pc" { p.rect_filled(b, 6, Color32::from_black_alpha(140)); return }
             if on { p.rect_stroke(b, 6, Stroke::new(3.0, t.accent), StrokeKind::Inside); }
             let c = s.right_top() + vec2(-22.0, 22.0);
             p.circle(c, 13.0, if on { t.accent } else { Color32::from_black_alpha(170) }, Stroke::new(1.5, if on { t.accent } else { Color32::from_gray(200) }));

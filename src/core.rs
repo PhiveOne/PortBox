@@ -83,6 +83,35 @@ pub struct Config {
     /// Names of tabs made with "New platform…" (tab id -> name).
     #[serde(default)]
     pub platform_names: BTreeMap<String, String>,
+    /// Ports' details changed by hand, by game id: only what differs from what PortBox knows by itself.
+    #[serde(default)]
+    pub port_details: BTreeMap<String, Details>,
+}
+
+/// What a tile and a panel say of a port. The platform here is only a name: which settings reach it does not change.
+#[derive(Serialize, Deserialize, Clone, Default, PartialEq, Debug)]
+#[serde(default)]
+pub struct Details {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub title: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub year: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub platform: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub developer: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub genre: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub series: String,
+}
+impl Details {
+    pub fn fields(&self) -> [&String; 6] {
+        [&self.title, &self.year, &self.platform, &self.developer, &self.genre, &self.series]
+    }
+    pub fn fields_mut(&mut self) -> [&mut String; 6] {
+        [&mut self.title, &mut self.year, &mut self.platform, &mut self.developer, &mut self.genre, &mut self.series]
+    }
 }
 
 pub fn default_theme() -> String {
@@ -112,6 +141,7 @@ impl Default for Config {
             folded_sections: Vec::new(),
             platform_moves: BTreeMap::new(),
             platform_names: BTreeMap::new(),
+            port_details: BTreeMap::new(),
         }
     }
 }
@@ -173,6 +203,11 @@ pub struct Game {
     pub tab_name: String,
     pub board: String,
     pub board_name: String,
+    /// The platform's name as shown: its board's, unless changed by hand.
+    pub platform: String,
+    /// A port's details before any change by hand, and whether there is one.
+    pub own: Details,
+    pub edited: bool,
     pub set: String,
     pub year: String,
     pub developer: String,
@@ -408,7 +443,10 @@ pub fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
         family: m.family,
         family_name: m.family_name,
         board: m.board,
+        platform: m.board_name.clone(),
         board_name: m.board_name,
+        own: Details::default(),
+        edited: false,
         added,
         running: false,
         stats: Stats::default(),
@@ -503,6 +541,9 @@ pub fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
         tab_name: "PC Ports".into(),
         board: "pc".into(),
         board_name: "PC".into(),
+        platform: "PC".into(),
+        own: Details::default(),
+        edited: false,
         added: true,
         running: false,
         stats: Stats::default(),
@@ -633,6 +674,26 @@ pub fn library(state: &AppState) -> Result<Library, String> {
     for g in &mut games {
         g.stats = stats.get(&g.id).cloned().unwrap_or_default();
         g.running = running.contains(&g.id);
+        if g.family == "pc" {
+            continue;
+        }
+        let plain = |s: &String, none: &str| if s == none { String::new() } else { s.clone() };
+        g.own = Details {
+            title: g.title.clone(),
+            year: g.year.clone(),
+            platform: g.platform.clone(),
+            developer: plain(&g.developer, "Unknown"),
+            genre: plain(&g.genre, "Other"),
+            series: g.series.clone(),
+        };
+        if let Some(d) = cfg.port_details.get(&g.id) {
+            g.edited = true;
+            for (to, v) in [&mut g.title, &mut g.year, &mut g.platform, &mut g.developer, &mut g.genre, &mut g.series].into_iter().zip(d.fields()) {
+                if !v.is_empty() {
+                    *to = v.clone();
+                }
+            }
+        }
     }
     games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
     // A tab's name: a machine's own, PC Ports, or one made with "New platform…".
@@ -863,37 +924,68 @@ pub fn set_pc_game(state: &AppState, id: String, info: PcGame) -> Result<(), Str
     state.save_config(&cfg)
 }
 
-/// What to change on several PC games at once; None leaves a field as each game has it.
+/// What to change on the games given, by field: title, year, platform, developer, genre, series; None leaves a field as
+/// each game has it. For a port "" is PortBox's own value again. A PC game has no developer beside its platform.
+pub type Edit = [Option<String>; 6];
+/// Games' details as they were before an edit, for `put_info`.
 #[derive(Clone, Default)]
-pub struct PcEdit {
-    pub year: Option<String>,
-    pub developer: Option<String>,
-    pub genre: Option<String>,
-    pub series: Option<String>,
+pub struct Before {
+    pub pc: Vec<PcGame>,
+    pub ports: Vec<(String, Option<Details>)>,
+}
+impl Before {
+    pub fn len(&self) -> usize {
+        self.pc.len() + self.ports.len()
+    }
 }
 
-/// Change several PC games; gives them as they were, for `put_pc_games`.
-pub fn edit_pc_games(state: &AppState, ids: &HashSet<String>, e: &PcEdit) -> Result<Vec<PcGame>, String> {
+/// Change several games' details, ports' and PC games' alike; gives them as they were.
+pub fn edit_info(state: &AppState, ids: &HashSet<String>, e: &Edit) -> Result<Before, String> {
     let mut cfg = state.config()?;
-    let mut old = Vec::new();
+    let mut old = Before::default();
     for g in cfg.pc_games.iter_mut().filter(|g| ids.contains(&format!("pc/{}", pc_key(&g.exe)))) {
-        old.push(g.clone());
-        for (to, v) in [(&mut g.year, &e.year), (&mut g.developer, &e.developer), (&mut g.genre, &e.genre), (&mut g.series, &e.series)] {
+        old.pc.push(g.clone());
+        let [title, year, platform, _, genre, series] = e;
+        for (to, v) in [(&mut g.title, title), (&mut g.year, year), (&mut g.developer, platform), (&mut g.genre, genre), (&mut g.series, series)] {
             if let Some(v) = v {
                 *to = v.clone();
             }
         }
     }
+    let games = state.games.lock().unwrap();
+    let mut ports: Vec<&Game> = ids.iter().filter_map(|id| games.get(id)).filter(|g| g.family != "pc").collect();
+    ports.sort_by(|a, b| a.id.cmp(&b.id));
+    for g in ports {
+        old.ports.push((g.id.clone(), cfg.port_details.get(&g.id).cloned()));
+        let mut d = cfg.port_details.remove(&g.id).unwrap_or_default();
+        let own = g.own.fields();
+        for (i, to) in d.fields_mut().into_iter().enumerate() {
+            if let Some(v) = &e[i] {
+                // What PortBox knows by itself is not kept, so a better meta.json still reaches the game.
+                *to = if v == own[i] { String::new() } else { v.clone() };
+            }
+        }
+        if d != Details::default() {
+            cfg.port_details.insert(g.id.clone(), d);
+        }
+    }
+    drop(games);
     state.save_config(&cfg)?;
     Ok(old)
 }
-/// Put PC games' details back as `edit_pc_games` found them; one removed since stays removed.
-pub fn put_pc_games(state: &AppState, old: Vec<PcGame>) -> Result<(), String> {
+/// Put games' details back as `edit_info` found them; a PC game removed since stays removed.
+pub fn put_info(state: &AppState, old: Before) -> Result<(), String> {
     let mut cfg = state.config()?;
-    for o in old {
+    for o in old.pc {
         if let Some(g) = cfg.pc_games.iter_mut().find(|g| g.exe == o.exe) {
             *g = o;
         }
+    }
+    for (id, d) in old.ports {
+        match d {
+            Some(d) => cfg.port_details.insert(id, d),
+            None => cfg.port_details.remove(&id),
+        };
     }
     state.save_config(&cfg)
 }
@@ -1546,12 +1638,40 @@ mod tests {
         let pc = |n: &str, dev: &str| PcGame { exe: format!("X:\\{n}\\{n}.exe"), title: n.into(), developer: dev.into(), args: "-w".into(), ..Default::default() };
         s.save_config(&Config { pc_games: vec![pc("a", "Playstation"), pc("b", "Wii"), pc("c", "Wii")], ..Default::default() }).unwrap();
         let ids: HashSet<String> = ["a", "b"].iter().map(|n| format!("pc/{}", pc_key(&format!("X:\\{n}\\{n}.exe")))).collect();
-        let old = edit_pc_games(&s, &ids, &PcEdit { genre: Some("Racing".into()), ..Default::default() }).unwrap();
+        let old = edit_info(&s, &ids, &[None, None, None, Some("nobody".into()), Some("Racing".into()), None]).unwrap();
         let g = s.config().unwrap().pc_games;
         assert_eq!(g.iter().map(|g| (g.genre.as_str(), g.developer.as_str())).collect::<Vec<_>>(), [("Racing", "Playstation"), ("Racing", "Wii"), ("", "Wii")]);
         assert!(g.iter().all(|g| g.args == "-w" && !g.title.is_empty()));
-        put_pc_games(&s, old).unwrap();
+        put_info(&s, old).unwrap();
         assert!(s.config().unwrap().pc_games.iter().all(|g| g.genre.is_empty()));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    #[test]
+    fn edit_ports() {
+        let s = test_state("ports");
+        let dir = s.data.join("ports").join("Sonic The Hedgehog (USA, Europe)");
+        fs::create_dir_all(dir.join("Release")).unwrap();
+        fs::write(dir.join("Release").join("GenesisPort.exe"), b"").unwrap();
+        s.save_config(&Config { ports_dirs: vec![s.data.join("ports").to_string_lossy().into_owned()], ..Default::default() }).unwrap();
+        let game = || library(&s).unwrap().games.remove(0);
+        let g = game();
+        let ids = HashSet::from([g.id.clone()]);
+        let set = |i: usize, v: &str| { let mut e = Edit::default(); e[i] = Some(v.into()); e };
+        let mut e = set(0, "Sonic 1");
+        (e[1], e[2], e[3]) = (Some("1991".into()), Some("Mega Drive".into()), Some("Sonic Team".into()));
+        let old = edit_info(&s, &ids, &e).unwrap();
+        let n = game();
+        assert_eq!((n.title.as_str(), n.year.as_str(), n.platform.as_str(), n.developer.as_str()), ("Sonic 1", "1991", "Mega Drive", "Sonic Team"));
+        // Nothing but its words changed: the same game, board, picture and settings.
+        assert_eq!((&n.id, &n.board, &n.board_name, &n.full_title, &n.genre), (&g.id, &g.board, &g.board_name, &g.full_title, &g.genre));
+        // Emptied, or typed as it was: PortBox's own again.
+        edit_info(&s, &ids, &set(0, "")).unwrap();
+        edit_info(&s, &ids, &set(2, &g.platform)).unwrap();
+        let n = game();
+        assert_eq!((&n.title, &n.platform, n.developer.as_str(), n.edited), (&g.title, &g.platform, "Sonic Team", true));
+        put_info(&s, old).unwrap();
+        assert!(s.config().unwrap().port_details.is_empty() && !game().edited && game().title == g.title);
         let _ = fs::remove_dir_all(&s.data);
     }
 
@@ -1683,6 +1803,9 @@ mod tests {
             tab_name: family.into(),
             board: family.into(),
             board_name: family.into(),
+            platform: family.into(),
+            own: Details::default(),
+            edited: false,
             set: String::new(),
             year: String::new(),
             developer: "Unknown".into(),
