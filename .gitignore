@@ -1,0 +1,5 @@
+target/
+# PortBox own data: global settings, library, added title screens
+data/
+# the built program, copied here by build-release.ps1
+/PortBox.exe

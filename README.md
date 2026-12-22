@@ -1,0 +1,122 @@
+# PortBox (egui)
+
+One library for the ports of every recompiler project: Neo Geo, Nintendo NES, Capcom CPS-1/2/3 (and any other
+`<Platform>Port.exe`). Click a game's title screen to play it. Pure Rust, its window drawn with egui: one `PortBox.exe`, no
+WebView2, nothing to install beside it. Personal use, like the ports it starts.
+
+```powershell
+.\build-release.ps1            # cargo build --release, copies PortBox.exe here and starts it
+.\rebuild.bat                  # quits PortBox, builds everything again and starts it
+cargo test                     # settings.ini editing, the global layer, export and import, platform detection, metadata, keys
+cargo test -- --ignored --nocapture   # how many real ports beside PortBox meta.json knows
+node tools/make_schema.js      # rebuild assets/schema.json after changing a machine's settings in tools/schema.js
+python tools/make_meta.py      # rebuild meta/meta.json from ..\ARCADE 0.289.dat
+```
+
+Building needs Rust 1.95 or newer, and Visual Studio's C++ tools with CMake (SDL2 is compiled in for the controllers). With CMake 4, a plain
+`cargo build` or `cargo test` also needs `$env:CMAKE_POLICY_VERSION_MINIMUM = '3.5'` set first; the build scripts set it.
+
+**First start:** with no `data\` folder of its own, PortBox copies the one of the PortBox beside it (`..\portbox\data`): library,
+settings, favorites, play times and title screens. The old one is only read, and the two keep their own data from then on. The
+library's view choices (grouping, sorting, tile size) are not in that folder: to bring them too, export in the old PortBox and
+import here.
+
+## Platforms and ports
+
+- **Tabs:** one per platform found, then GLOBAL SETTINGS. Drag a tab along the top to move it; its order (and which
+  are shown) is also set in Settings › PortBox › Platform Tabs, and is kept as `tab_order` in `data\portbox.json`.
+- **Platform detection:** a port's program names its platform — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, SnesPort.exe → Super Nintendo,
+  CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3), ToaplanPort.exe → Toaplan, AjaxPort.exe → Konami,
+  StvPort.exe → Sega ST-V. Another `<Name>Port.exe` gets a tab
+  called `<Name>`.
+- **PC Engine** (pcenginerecomp) ports are `b\Release\PcePort.exe` like the others (it reads its arguments from
+  `port.args` beside it; no Python). PortBox names one from the ROM file in its `pce-dragdrop-port.json`, and its title
+  screen falls back to `work\capture-last-frame.png`. A port made before that layout has only the marker: PortBox starts
+  it as its old `Play.bat` did (`pythonw <script> launch <port>`, the script found from `Play.bat`), which repackages it
+  into `b\Release` first. Its host keeps other settings, so it has its own controls (5
+  players) and display settings, and takes from *Global* only screen mode, window scale, filter, pacing,
+  overlay, sound, menu opacity/mouse hiding and Hotkeys & States (its `[controller.states]` is the other runners', with
+  Pause and Performance overlay added).
+- **Ports folders** (Settings › Ports & Games, or the + button, or drop folders on the window): a recompiler project,
+  its `.local\ports`, a folder of ports, or a folder of platform folders of ports. Each game goes to its platform's tab on its
+  own. On first start PortBox lists the `.local\ports` of every project beside it.
+- **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
+  `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
+- **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
+  that tab, Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
+  its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),
+  year, platform, genre, series and launch options, all edited in the game's panel and kept in
+  `data\portbox.json` (the platform as `developer`). It starts in its own folder, with the options passed as
+  typed; Settings never touch it, nor its files.
+  The platform is guessed when a PC game is added, and by *Detect Platform* in its panel
+  (`src/origin.rs`), from what lies beside the program, up to three folders down: a ROM (.z64, .sfc, .xex...), a disc
+  image's header (GameCube, Wii, Xbox, PlayStation), a console's unpacked folders (`exefs` Switch, `sys\boot.bin`
+  GameCube/Wii, `code`+`content` Wii U, `sce_sys` PS4), a MAME `.chd` (Arcade) or Triforce saves. Switch and Switch 2
+  look alike, so both come out as Nintendo Switch; with nothing to go on the field stays for you.
+- **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
+  ports folder is then listed in Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
+  game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
+  back the removed games in it.
+- **Moving a game to another tab:** its ⚙ panel › *Platform…* shows it under another platform's tab, PC Ports, or a
+  new tab you name (*New platform…*); *Back to <platform>* undoes it. The game keeps its platform's settings, global
+  overrides and title screen, and its platform's Global Settings move with it: Settings has one tab per library tab,
+  named as it is, holding the settings of every platform shown there (a port moved to PC Ports has its settings on the
+  PC Ports tab; several platforms in one tab each have their own cards). Kept as `platform_moves` (game id → tab) and `platform_names` in
+  `data\portbox.json`.
+- **Title screens:** `data\titlescreens\<platform>\<Title>.png` (set from a game's panel: *Title screen…*), else
+  any picture in the game's own `.titlescreen\` folder (the newest if there are several; for a PC game, in its
+  program's folder or the two above it), else `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png`
+  in it.
+- **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series
+  from the tables in `tools/make_meta.py`; NES games listed there. Matched by folder name.
+
+## Library
+
+Group by Genre, Year, Decade, Series, Developer, A–Z, Favorites, and on Capcom CPS also **Platform** (CPS-1 / CPS-2 /
+CPS-3); sort by title, year, recently or most played (and Platform on Capcom CPS). Each tab keeps its own choice. The group at
+the top of the scroll is named in the header line. Keyboard: arrows, Enter plays, `I` details, `F` favorite, Ctrl+Tab next
+tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
+
+- **Search** looks at title, year, genre, series and maker, in any order, and forgives spaces and punctuation: `thunderforce`
+  finds Thunder Force, `final 1989` finds Final Fight.
+- **Unplayed** (beside the search) shows only games never started from PortBox. **Pick one for me** (the dice) opens the panel of
+  a random game among those shown, never-played ones first.
+- **Several PC games at once:** the pencil beside the search (or Ctrl+click), pick tiles (Ctrl+A for all), then *Edit...* sets year, platform, genre or series
+  on all of them; what is left empty is not changed. Ports cannot be picked: their details come with PortBox. *Undo* puts it back.
+- **Close game...** in a running game's panel asks it to quit, and ends it after five seconds if it has not. **Open log** shows
+  a port's last console output.
+- PortBox opens one window: starting it again brings the open one to the front.
+
+## Settings
+
+A setting set here **wins over every game's own**; one left on *Game setting* lets each game use its own. *Global*
+(display, audio, hotkeys, rewind, menu) reaches every port; each platform's own (its players' keys and buttons, rapid fire,
+its options — Neo Geo region, NES overscan, CPS-2/CPS-3 board) reaches only that platform's ports, or one board's.
+
+`data\global.ini` holds them: plain sections for every platform, `[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for
+one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
+in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
+setting in the game's ESC menu meanwhile. A crash's restore file is settled at the next start. The ports need no rebuild.
+
+## Import / Export
+
+Settings › PortBox › Import / Export saves all of PortBox's data as one `.zip`: `portbox.json`, `library.json`,
+`global.ini`, the title screens chosen in PortBox, and the library's view choices (grouping, sorting, tile size:
+`ui-prefs.json`). The WebView2 PortBox writes and reads the same `.zip`. Import replaces all of it with an export's, after copying what was there to
+`data\backups\<date>-<time>\`. Only PortBox's own files are taken from a `.zip`. Folders are kept as paths, so on another
+PC an export finds the ports only where they lie at the same places.
+
+**Daily copies:** the first time PortBox reads its library each day it copies the same data, without title screens, to
+`data\backups\daily\<date>\`; the last ten are kept. *Go back...* beside a day on that card returns to it.
+
+## Files
+
+- `data\` lies beside `PortBox.exe` (beside `target\` when it runs from there).
+- `data\portbox.json` — ports folders, games added on their own, tab order, PC games, and `play_button_opacity`
+  (0–100, default 60: how strongly the green play button shows on a tile) and `image_fill` (what shows beside a picture
+  narrower than its tile, such as a vertical game's: a colour like `"#000000"` (the default) or `"#1a1a1a"`, or `"blur"` for a
+  blurred copy of the picture). These two are set only here and read at the next start or refresh (↻);
+  and `theme` (PortBox, Obsidian, Cobalt, Emerald, Amber, Crimson, Gold or Silver), chosen in Settings › PortBox › Appearance; `data\global.ini`; `data\library.json` —
+  favorites, play count, last played, play time; `data\ui-prefs.json` — each tab's grouping and sorting, tile size;
+  `data\titlescreens\` — pictures chosen in PortBox.
+- `<port>\launcher-last-run.log` — the port's console output from its last launch.
