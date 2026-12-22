@@ -27,7 +27,7 @@ import here.
   are shown) is also set in Settings › PortBox › Platform Tabs, and is kept as `tab_order` in `data\portbox.json`.
 - **Platform detection:** a port's program names its platform — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, SnesPort.exe → Super Nintendo,
   CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3), ToaplanPort.exe → Toaplan, AjaxPort.exe → Konami,
-  StvPort.exe → Sega ST-V. Another `<Name>Port.exe` gets a tab
+  StvPort.exe → Sega ST-V, TypeXPort.exe → Taito Type X. Another `<Name>Port.exe` gets a tab
   called `<Name>`.
 - **PC Engine** (pcenginerecomp) ports are `b\Release\PcePort.exe` like the others (it reads its arguments from
   `port.args` beside it; no Python). PortBox names one from the ROM file in its `pce-dragdrop-port.json`, and its title

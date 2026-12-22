@@ -33,6 +33,7 @@ const KNOWN: &[(&str, &str, &str, &str, &str)] = &[
     ("toaplanport.exe", "toaplan", "Toaplan", "toaplan", "Toaplan"),
     ("ajaxport.exe", "ajax", "Konami", "ajax", "Konami"),
     ("stvport.exe", "stv", "Sega ST-V", "stv", "ST-V"),
+    ("typexport.exe", "typex", "Taito Type X", "typex", "Type X"), // taitox2-recomp-fork (Type X and Type X2 games)
     (PCE_MARKER, "pce", "PC Engine", "pce", "PC Engine"),
 ];
 
