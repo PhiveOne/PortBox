@@ -881,8 +881,10 @@ impl App {
         w.p.hline(r.x_range(), r.bottom() + 0.5, Stroke::new(1.0, t.raise2));
         let cy = r.center().y;
         let logo = Rect::from_center_size(pos2(r.left() + 33.0, cy), Vec2::splat(30.0));
-        w.p.rect(logo, 6, t.deep, Stroke::new(2.0, t.accent), StrokeKind::Inside);
-        text(&w.p, logo.center(), Align2::CENTER_CENTER, "PB", HEAD, 13.0, 0.5, Color32::WHITE, 99.0);
+        // assets/icon.png again, in the theme's colour.
+        w.p.rect(logo, 6, Color32::from_gray(24), Stroke::new(1.5, t.accent), StrokeKind::Inside);
+        icon(&w.p, PB, logo.center(), 30.0, Color32::WHITE);
+        w.p.rect_filled(Rect::from_min_max(logo.min + vec2(6.5, 22.5), logo.min + vec2(23.5, 24.5)), 0, t.accent);
         let brand = text(&w.p, pos2(r.left() + 60.0, cy), Align2::LEFT_CENTER, "PortBox", HEAD, 19.0, 0.4, Color32::WHITE, 200.0);
 
         // Window buttons, then the tools, from the right.
