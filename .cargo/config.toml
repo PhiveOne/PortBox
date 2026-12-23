@@ -1,0 +1,7 @@
+# SDL2's CMake build (sdl2-sys, bundled) predates CMake 4, and with no generator named
+# CMake picks the MinGW one here — whose GCC 16 defaults to C23 and fails on SDL2's
+# sources. Name the generator that works (Visual Studio 2022, as every earlier build
+# used) for every cargo invocation in this folder, build scripts included.
+[env]
+CMAKE_GENERATOR = "Visual Studio 17 2022"
+CMAKE_POLICY_VERSION_MINIMUM = "3.5"

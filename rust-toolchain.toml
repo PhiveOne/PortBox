@@ -1,0 +1,6 @@
+# PortBox is built with the MSVC toolchain: SDL2 (bundled, static) compiles with Visual
+# Studio's C++ tools, and the msvc rustc links the libs sdl2-sys's CMake build produces.
+# The machine's default toolchain is the gnu one; this pins the project to msvc without
+# changing it. The MinGW generator with WinLibs' GCC (C23 default) cannot compile SDL2.
+[toolchain]
+channel = "stable-x86_64-pc-windows-msvc"
