@@ -52,7 +52,8 @@ import here.
   (`src/origin.rs`), from what lies beside the program, up to three folders down: a ROM (.z64, .sfc, .xex...), a disc
   image's header (GameCube, Wii, Xbox, PlayStation), a console's unpacked folders (`exefs` Switch, `sys\boot.bin`
   GameCube/Wii, `code`+`content` Wii U, `sce_sys` PS4), a MAME `.chd` (Arcade) or Triforce saves. Switch and Switch 2
-  look alike, so both come out as Nintendo Switch; with nothing to go on the field stays for you.
+  look alike, so both come out as Nintendo Switch; with nothing to go on the field stays for you. The tile shows the
+  platform beside the year.
 - **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
   ports folder is then listed in Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings

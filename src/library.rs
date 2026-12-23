@@ -228,7 +228,9 @@ impl App {
         text(&p, pos2(b.left() + 12.0, s.bottom() + 11.0), Align2::LEFT_TOP, &g.title, SEMI, 13.5, 0.0, Color32::from_gray(240), b.width() - 24.0);
         let lp = self.lp();
         let searching = !self.search.trim().is_empty();
-        let machine = if g.tab != g.family || g.platform != g.board_name || searching && g.family == "cps" || !searching && self.view == "cps" && lp.group != "machine" { g.platform.as_str() } else { "" };
+        // A PC game's platform is kept as its developer, and the PC Ports tab does not name it, so the tile does —
+        // unless grouping by genre, where the second line is the developer (the platform) already.
+        let machine = if g.family == "pc" && lp.group != "genre" { known(&g.developer) } else if g.tab != g.family || g.platform != g.board_name || searching && g.family == "cps" || !searching && self.view == "cps" && lp.group != "machine" { g.platform.as_str() } else { "" };
         let second = known(if lp.group == "genre" { &g.developer } else { &g.genre });
         let meta: Vec<&str> = [g.year.as_str(), machine, second].into_iter().filter(|s| !s.is_empty()).collect();
         text(&p, pos2(b.left() + 12.0, s.bottom() + 32.0), Align2::LEFT_TOP, &meta.join(" · "), UI, 12.0, 0.0, t.text3, b.width() - 24.0);
