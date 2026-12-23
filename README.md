@@ -116,11 +116,11 @@ PC an export finds the ports only where they lie at the same places.
 ## Files
 
 - `data\` lies beside `PortBox.exe` (beside `target\` when it runs from there).
-- `data\portbox.json` — ports folders, games added on their own, tab order, PC games, and `play_button_opacity`
-  (0–100, default 60: how strongly the green play button shows on a tile) and `image_fill` (what shows beside a picture
-  narrower than its tile, such as a vertical game's: a colour like `"#000000"` (the default) or `"#1a1a1a"`, or `"blur"` for a
-  blurred copy of the picture). These two are set only here and read at the next start or refresh (↻);
-  and `theme` (PortBox, Obsidian, Cobalt, Emerald, Amber, Crimson, Gold or Silver), chosen in Settings › PortBox › Appearance; `data\global.ini`; `data\library.json` —
+- `data\portbox.json` — ports folders, games added on their own, tab order, PC games, `play_button_opacity`
+  (0–100, default 60: how strongly the play button shows on a tile; set in Settings › PortBox › Appearance, in steps of 5)
+  and `image_fill` (what shows beside a picture narrower than its tile, such as a vertical game's: a colour like
+  `"#000000"` (the default) or `"#1a1a1a"`, or `"blur"` for a blurred copy of the picture; set only here and read at the
+  next start or refresh (↻)); and `theme` (PortBox, Obsidian, Cobalt, Emerald, Amber, Crimson, Gold or Silver), chosen in Settings › PortBox › Appearance; `data\global.ini`; `data\library.json` —
   favorites, play count, last played, play time; `data\ui-prefs.json` — each tab's grouping and sorting, tile size;
   `data\titlescreens\` — pictures chosen in PortBox.
 - `<port>\launcher-last-run.log` — the port's console output from its last launch.

@@ -38,8 +38,8 @@ of PC games and ports, one or several at once.
   between the platform and the game in `global_for` would do it without breaking old files. (Carried over.)
 - **Keep cards folded when ports move.** Card ids are `card-<tab>-<category>`, so moving a platform's only ports unfolds its cards and
   sends Settings back to Global. Key them by platform and category. (Carried over.)
-- **`play_button_opacity` and `image_fill` in Appearance.** Both can only be set by editing `data\portbox.json`. A slider, and a
-  choice of colour or blur, would spare editing it by hand. (Carried over.)
+- **`image_fill` in Appearance.** It can only be set by editing `data\portbox.json`; a choice of colour or blur would spare
+  editing it by hand. (`play_button_opacity` has its slider in Appearance since 2026-12-23.)
 
 ## Import / Export
 

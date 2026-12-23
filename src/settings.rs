@@ -384,7 +384,7 @@ impl App {
             if hid || swap.is_some() { a.acts.push(Act::SaveTabs); }
         });
         self.fold_card(ui, "card-appearance", "Appearance", &[], |a, ui| {
-            note(ui, "PortBox's colours. Obsidian, Cobalt, Emerald, Amber and Crimson are the palettes of SuperWonders' overlay; Gold and Silver are PortBox's own. The choice is kept as theme in data\\portbox.json.", t);
+            note(ui, "PortBox's colours. Obsidian, Cobalt, Emerald, Amber and Crimson are the palettes of SuperWonders' overlay; Gold and Silver are PortBox's own. The choice is kept as theme in data\\portbox.json; the play button's strength, below, as play_button_opacity.", t);
             let wd = ui.available_width() - 44.0;
             let cols = ((wd + 16.0) / 206.0).floor().max(1.0);
             let cw = (wd - 16.0 * (cols - 1.0)) / cols;
@@ -418,6 +418,7 @@ impl App {
                 p.rect_stroke(r, 8, Stroke::new(2.0, if on { t.accent } else if q.hovered() { t.raise4 } else { t.raise3 }), StrokeKind::Inside);
                 if q.clicked() { a.acts.push(Act::Theme(s.name.into())); }
             }
+            play_opacity_row(a, ui, t);
         });
         let hit = self.fold_card(ui, "card-data", "Import / Export", &[("Export…", 1), ("Import…", 0)], |a, ui| {
             note(ui, "One **.zip** holds all of PortBox's data: its ports folders and games (portbox.json: PC games, removed games, tab order, theme, play button and picture settings), favorites and play times (library.json), Settings (global.ini), the title screens you chose, and the library's view choices (grouping, sorting, tile size). **Import** replaces all of it; what was there is first kept in **data\\backups\\**. Folders are kept as paths, so an export moved to another PC finds its ports only where they are at the same places.", t);
@@ -618,6 +619,42 @@ impl App {
         });
     }
 }
+/// Appearance › Play button: how strongly a tile's play button shows under the mouse (play_button_opacity in
+/// data\portbox.json), 0-100 % in steps of 5, set when the slider is let go; the small button shows it as it moves.
+fn play_opacity_row(a: &mut App, ui: &mut Ui, t: Theme) {
+    let def = crate::core::default_play_button_opacity();
+    let v = a.lib.play_button_opacity.min(100);
+    let (b, q) = ui.allocate_exact_size(vec2(ui.available_width(), 58.0), Sense::hover());
+    if !ui.is_rect_visible(b) { return }
+    if q.contains_pointer() { ui.painter().rect_filled(b.shrink2(vec2(1.0, 0.0)), 0, t.raise1); }
+    ui.painter().hline(b.x_range().shrink(1.0), b.top(), Stroke::new(1.0, t.raise1));
+    let cy = b.center().y;
+    let mut x = b.right() - 22.0;
+    let mut next = |w: f32, h: f32| { x -= w; let r = Rect::from_min_size(pos2(x, cy - h / 2.0), vec2(w, h)); x -= 10.0; r };
+    let mut w = W::new(ui, t);
+    let rb = next(30.0, 30.0);
+    if v != def && w.icon_btn(rb, Id::new("pb-play-opacity-reset"), RESET, 15.0, false, &format!("Back to the default ({def}%)")) {
+        a.acts.push(Act::PlayOpacity(def));
+    }
+    let o = next(64.0, 30.0);
+    let s = w.slider(next(180.0, 30.0), Id::new("pb-play-opacity"), v as f32 / 100.0);
+    let nv = s.map(|(f, done)| ((((f * 100.0) / 5.0).round() * 5.0).clamp(0.0, 100.0) as u8, done));
+    let shown = nv.map_or(v, |n| n.0);
+    text(&w.p, o.right_center(), Align2::RIGHT_CENTER, &format!("{shown}%"), UI, 14.0, 0.0, t.text2, 80.0);
+    // The button as a tile shows it, at the chosen strength.
+    let pv = next(32.0, 32.0);
+    let mut d = w.p.clone();
+    d.multiply_opacity(shown as f32 / 100.0);
+    d.circle_filled(pv.center(), 15.0, t.accent);
+    icon(&d, PLAY, pv.center() + vec2(1.0, 0.0), 15.0, t.deep);
+    let lw = x - b.left() - 28.0;
+    text(&w.p, pos2(b.left() + 22.0, cy - 9.0), Align2::LEFT_CENTER, "Play button opacity", UI, 14.0, 0.0, t.text, lw);
+    text(&w.p, pos2(b.left() + 22.0, cy + 10.0), Align2::LEFT_CENTER, "How strongly the play button shows on a tile under the mouse.", UI, 12.0, 0.0, t.text3, lw);
+    if let Some((n, true)) = nv {
+        if n != v { a.acts.push(Act::PlayOpacity(n)); }
+    }
+}
+
 fn note(ui: &mut Ui, s: &str, t: Theme) {
     let at = ui.cursor().min + vec2(22.0, 12.0);
     let h = para(ui.painter(), at, s, 14.0, t.text2, Color32::WHITE, ui.available_width() - 44.0);

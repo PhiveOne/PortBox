@@ -62,7 +62,8 @@ pub struct Config {
     /// Ports in the ports folders that were removed from PortBox (their folders; nothing was deleted).
     #[serde(default)]
     pub removed_games: Vec<String>,
-    /// How strongly the green play button shows on a tile under the mouse, 0-100 (%). Only set in this file.
+    /// How strongly the play button shows on a tile under the mouse, 0-100 (%) (Global Settings › PortBox ›
+    /// Appearance, in steps of 5; any value can be written here).
     #[serde(default = "default_play_button_opacity")]
     pub play_button_opacity: u8,
     /// What shows beside a picture that is narrower than its tile (a vertical game's): a CSS colour ("#000000",
@@ -1339,6 +1340,13 @@ pub fn save_prefs(state: &AppState, json: &str) {
 pub fn set_theme(state: &AppState, theme: String) -> Result<(), String> {
     let mut cfg = state.config()?;
     cfg.theme = theme;
+    state.save_config(&cfg)
+}
+
+/// How strongly a tile's play button shows, 0-100 % (Global Settings › PortBox › Appearance).
+pub fn set_play_button_opacity(state: &AppState, opacity: u8) -> Result<(), String> {
+    let mut cfg = state.config()?;
+    cfg.play_button_opacity = opacity.min(100);
     state.save_config(&cfg)
 }
 

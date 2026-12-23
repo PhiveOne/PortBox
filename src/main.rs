@@ -42,7 +42,7 @@ pub enum Act {
     AddFolder, AddExe, OpenData, OpenPath(String), OpenGame(usize),
     PickImage(usize), Move { id: String, tab: String, name: Option<String> },
     AskRemove(usize), Remove(String, String), RemovePath(String), RemovePc(String), Restore(String),
-    SaveTabs, Theme(String), Export, AskImport, Import, AskClear, Clear, SavePc(usize), Detect(String),
+    SaveTabs, Theme(String), PlayOpacity(u8), Export, AskImport, Import, AskClear, Clear, SavePc(usize), Detect(String),
     PickOne, AskClose(usize), CloseGame(String, String), OpenLog(String), AskBack(String), GoBack(String),
     /// Undo: put these settings back where nothing has been set since; put games' details back.
     PutKeys(IniMap), PutInfo(crate::core::Before),
@@ -429,6 +429,10 @@ impl App {
                 let order = self.lib.machines.iter().map(|m| m.id.clone()).collect();
                 let hidden = self.lib.machines.iter().filter(|m| m.hidden).map(|m| m.id.clone()).collect();
                 self.job(move |d| if d.ok(crate::core::set_tabs(&d.state, order, hidden)).is_none() { d.scan(); });
+            }
+            Act::PlayOpacity(v) => {
+                self.lib.play_button_opacity = v;
+                self.job(move |d| { d.ok(crate::core::set_play_button_opacity(&d.state, v)); });
             }
             Act::Theme(n) => {
                 self.t = theme::by_name(&n);

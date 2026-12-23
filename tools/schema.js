@@ -281,7 +281,7 @@ const COMMON = [
   ] },
   { id: 'menu', title: 'In-Game Menu & Cheats', rows: [
     { s: 'menu', k: 'dim', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
-    { s: 'menu', k: 'opacity', label: 'Menu opacity', type: 'range', min: 30, max: 100, step: 1, unit: '%', def: '90' },
+    { s: 'menu', k: 'opacity', label: 'Menu opacity', type: 'range', min: 30, max: 100, step: 1, unit: '%', def: '75' },
     { s: 'menu', k: 'mouse_hide', label: 'Hide mouse in fullscreen after', type: 'range', min: 1, max: 10, step: 1, unit: ' s', def: '8' },
     { s: 'menu', k: 'cheats', label: 'Cheats', ...onOff, def: '0' },
   ] },
