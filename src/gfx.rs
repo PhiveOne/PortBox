@@ -138,8 +138,23 @@ pub struct Pic {
 }
 type Queue = Arc<(Mutex<Vec<PathBuf>>, Condvar)>;
 type Loaded = (PathBuf, Option<(ColorImage, bool, ColorImage)>);
+/// What a tile showed for a path, and the file's mark (modified time and length) when it was decoded: a picture
+/// whose file changed or appeared since is decoded again, so a new title screen shows without restarting PortBox.
+struct Entry {
+    stamp: (u64, u64),
+    pic: Option<Pic>,
+}
+fn stamp_of(path: &Path) -> (u64, u64) {
+    match std::fs::metadata(path) {
+        Ok(m) => (
+            m.modified().ok().and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos() as u64),
+            m.len(),
+        ),
+        Err(_) => (0, 0),
+    }
+}
 pub struct Pics {
-    map: HashMap<PathBuf, Option<Pic>>,
+    map: HashMap<PathBuf, Entry>,
     queue: Queue,
     rx: mpsc::Receiver<Loaded>,
     frame: u64,
@@ -176,22 +191,26 @@ impl Pics {
                 blur: ctx.load_texture("fill", b, TextureOptions::LINEAR),
                 used: self.frame,
             });
-            self.map.insert(path, pic);
+            // (the file's mark now, not when the thread read it: a change while it decoded is decoded again)
+            let stamp = stamp_of(&path);
+            self.map.insert(path, Entry { stamp, pic });
         }
         // Textures not drawn lately are let go, so a big library does not fill the graphics memory.
         if self.map.len() > PIC_KEEP {
             let f = self.frame;
-            self.map.retain(|_, p| p.as_ref().map_or(true, |p| p.used + 240 > f));
+            self.map.retain(|_, e| e.pic.as_ref().map_or(true, |p| p.used + 240 > f));
         }
     }
     pub fn get(&mut self, path: &Path) -> Option<&Pic> {
-        if !self.map.contains_key(path) {
-            self.map.insert(path.to_path_buf(), None);
+        let stamp = stamp_of(path);
+        if self.map.get(path).map_or(true, |e| e.stamp != stamp) {
+            // (new, changed, or a load that failed: decoded again)
+            self.map.insert(path.to_path_buf(), Entry { stamp, pic: None });
             self.queue.0.lock().unwrap().push(path.to_path_buf());
             self.queue.1.notify_one();
         }
         let f = self.frame;
-        self.map.get_mut(path)?.as_mut().map(|p| { p.used = f; &*p })
+        self.map.get_mut(path)?.pic.as_mut().map(|p| { p.used = f; &*p })
     }
 }
 fn decode(path: &Path) -> Option<(ColorImage, bool, ColorImage)> {
