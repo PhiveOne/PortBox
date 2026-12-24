@@ -3,3 +3,5 @@ target/
 data/
 # the built program, copied here by build-release.ps1
 /PortBox.exe
+# generated schema files (stray Tauri output; nothing in this repo reads them)
+/gen/
