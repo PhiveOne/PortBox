@@ -1,5 +1,7 @@
 # PortBox (egui)
 
+![PortBox — the Capcom CPS-1 tab, one tile per game's title screen](docs/screenshot-cps1.png)
+
 One library for the ports of every recompiler project: Neo Geo, Nintendo NES, Capcom CPS-1/2/3 (and any other
 `<Platform>Port.exe`). Click a game's title screen to play it. Pure Rust, its window drawn with egui: one `PortBox.exe`, no
 WebView2, nothing to install beside it. Personal use, like the ports it starts.
