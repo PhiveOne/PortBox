@@ -82,6 +82,8 @@ const MACHINES = {
     extra: [{ id: 'options', title: 'Neo Geo Options', rows: [
       { s: 'dips', k: 'region', label: 'Console region', hint: 'Language, and in some games blood and rules', type: 'select', def: '0',
         opts: [['0', 'Japan'], ['1', 'USA'], ['2', 'Europe']] },
+      { s: 'dips', k: 'system', label: 'System', hint: 'Arcade has coins and credits: Select inserts a coin. Cartridge games only', type: 'select', def: '0',
+        opts: [['0', 'Home (AES)'], ['1', 'Arcade (MVS)']] },
       { s: 'video', k: 'full_width', label: 'Show all 320 columns', hint: 'Off shows the middle 304, as a monitor does', ...onOff, def: '0' },
     ] }],
   },

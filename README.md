@@ -97,7 +97,7 @@ tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
 
 A setting set here **wins over every game's own**; one left on *Game setting* lets each game use its own. *Global*
 (display, audio, hotkeys, rewind, menu) reaches every port; each platform's own (its players' keys and buttons, rapid fire,
-its options — Neo Geo region, NES overscan, CPS-2/CPS-3 board) reaches only that platform's ports, or one board's.
+its options — Neo Geo region and system (AES/MVS), NES overscan, CPS-2/CPS-3 board) reaches only that platform's ports, or one board's.
 
 `data\global.ini` holds them: plain sections for every platform, `[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for
 one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
