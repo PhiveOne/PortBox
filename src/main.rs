@@ -1072,11 +1072,15 @@ fn add(d: &Desk, paths: Vec<PathBuf>) {
         match crate::core::add_path(&d.state, p.to_string_lossy().into_owned()) {
             Ok(r) => {
                 let parts: Vec<String> = r.counts.iter().map(|(id, n)| format!("{n} {}", r.names.get(id).unwrap_or(id))).collect();
-                said.push((match r.kind.as_str() {
+                let moved = format!("{} at {} new place.", if r.moved == 1 { "Found a game".into() } else { format!("Found {} games", r.moved) }, if r.moved == 1 { "its" } else { "their" });
+                let mut s = match r.kind.as_str() {
+                    "moved" => moved.clone(),
                     "pc" => "Added to PC Ports.".to_string(),
                     "game" => format!("Added a game for {}.", r.names.values().next().cloned().unwrap_or_default()),
                     _ => format!("Added a ports folder: {}.", parts.join(", ")),
-                }, false));
+                };
+                if r.moved > 0 && r.kind != "moved" { s = format!("{s} {moved}"); }
+                said.push((s, false));
             }
             Err(e) => said.push((e, true)),
         }

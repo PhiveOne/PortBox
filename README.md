@@ -44,6 +44,10 @@ import here.
   own. On first start PortBox lists the `.local\ports` of every project beside it.
 - **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
   `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
+- **PortBox and its games copied to another computer, or games moved:** drop them on the window again. A PC game that is no
+  longer where PortBox had it is taken from the dropped `.exe` or folder, with its tile, details, favorite and play times; one folder that holds
+  many games finds all of them at once. A Type X port keeps the full path of its game folder in `game.path`: when that is wrong, PortBox looks for a folder
+  of that name in the port's folder and those above it, and in a `games` folder there, and gives it to the port.
 - **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
   that tab, Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
   its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),

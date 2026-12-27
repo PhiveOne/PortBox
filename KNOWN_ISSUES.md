@@ -118,6 +118,11 @@ to Resolved, or open an entry, once tried.
 
 ## Resolved
 
+- **Games copied to another computer were still looked for at their old path**, also after they were dropped on the window. A PC game's tile
+  is its program's full path: dropping the `.exe` added a second tile, and dropping its folder was refused. A Type X port reads its game
+  folder's full path from `b\Release\game.path`. Fixed 27 Dec 2026: `add_path` / `add_pc` give a missing PC game its new place
+  (`missing_twin`, `move_pc_game`, `find_missing_pc`), and `launch` names the game folder to a Type X port when `game.path` is wrong
+  (`game_folder`). Confirmed by the user on the new computer; which of the two they had met was not recorded.
 - **Text could not be copied out of the text boxes** to other programs. eframe was built without its `clipboard` feature, so egui kept
   a clipboard of its own. Fixed 27 Dec 2026: the feature is on in `Cargo.toml`. Confirmed by the user in the running program.
 - **Backup folders and export names were dated in UTC**, a day ahead in the evening (inherited). Fixed 21 Dec 2026: `today` in

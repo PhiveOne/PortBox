@@ -479,6 +479,23 @@ pub fn port_args(game_dir: &Path, exe: &Path) -> Option<String> {
     }
 }
 
+/// The game folder to name to a Type X port. Its `game.path` (beside its program) holds that folder's full path, which is wrong
+/// once port and game were copied elsewhere: then a folder of that name in the port's folder or one above it, or in a
+/// `games` folder there (`.local\games` beside `.local\ports`), is given instead. None: the port finds it by itself.
+pub fn game_folder(game_dir: &Path, exe: &Path) -> Result<Option<PathBuf>, String> {
+    let Ok(bytes) = fs::read(exe.with_file_name("game.path")) else { return Ok(None) };
+    // Written in Windows' own code page, whose letters here are Latin-1's.
+    let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| b as char).collect());
+    let Some(was) = text.trim_start_matches('\u{feff}').lines().next().map(str::trim).filter(|l| !l.is_empty()) else { return Ok(None) };
+    if exe.with_file_name(was).is_dir() {
+        return Ok(None);
+    }
+    let name = was.rsplit(['\\', '/']).find(|s| !s.is_empty()).unwrap_or(was);
+    game_dir.ancestors().take(5).flat_map(|a| [a.join(name), a.join("games").join(name)]).find(|p| p.is_dir()).map(Some).ok_or_else(|| {
+        format!("This port also needs its game folder, {was}, which is not on this computer. Copy the folder \"{name}\" into {}.", game_dir.display())
+    })
+}
+
 /// A PC Engine port's game, as its ROM file was named ("Bonk's Revenge (USA)"); its folder holds a slug of it.
 pub fn pce_rom_name(marker: &Path) -> Option<String> {
     let v: serde_json::Value = serde_json::from_str(&fs::read_to_string(marker).ok()?).ok()?;
@@ -827,6 +844,96 @@ pub struct Added {
     pub kind: String,
     pub counts: BTreeMap<String, usize>,
     pub names: BTreeMap<String, String>,
+    /// PC games that were not where PortBox had them and are now taken from here.
+    pub moved: usize,
+}
+
+/// The program names many games share: alone, such a name does not tell which game it is.
+const COMMON_PROGRAMS: [&str; 10] = ["game", "launcher", "start", "main", "app", "play", "run", "client", "win64", "shipping"];
+
+/// How many names two paths share, counted from their ends.
+fn same_tail(a: &Path, b: &Path) -> usize {
+    a.components().rev().zip(b.components().rev()).take_while(|(x, y)| x.as_os_str().eq_ignore_ascii_case(y.as_os_str())).count()
+}
+
+/// The missing PC game this program is: the one whose old path ends most like the new one. The program's name alone is
+/// enough only when one missing game has it and it is not a common one.
+fn missing_twin(cfg: &Config, exe: &Path) -> Option<usize> {
+    let mut like: Vec<(usize, usize)> = cfg.pc_games.iter().enumerate()
+        .map(|(i, g)| (same_tail(Path::new(&g.exe), exe), i))
+        .filter(|&(n, i)| n > 0 && !Path::new(&cfg.pc_games[i].exe).is_file())
+        .collect();
+    like.sort_by(|a, b| b.cmp(a));
+    let common = exe.file_stem().map_or(true, |s| COMMON_PROGRAMS.contains(&s.to_string_lossy().to_lowercase().as_str()));
+    match like[..] {
+        [(1, i)] if !common => Some(i),
+        [(n, i)] if n > 1 => Some(i),
+        [(n, i), (m, _), ..] if n > 1 && n > m => Some(i),
+        _ => None,
+    }
+}
+
+/// Missing PC game `i` is now `exe`. Its details, category, title screen, favorite and play times come along, also into an
+/// entry the program already has.
+fn move_pc_game(state: &AppState, cfg: &mut Config, i: usize, exe: &str) {
+    let (was, now) = (cfg.pc_games[i].exe.clone(), exe.to_string());
+    let (old_key, new_key) = (pc_key(&was), pc_key(&now));
+    let (old_id, new_id) = (format!("pc/{old_key}"), format!("pc/{new_key}"));
+    match cfg.pc_games.iter().position(|g| g.exe.eq_ignore_ascii_case(exe)) {
+        None => cfg.pc_games[i].exe = now,
+        Some(j) => {
+            let old = cfg.pc_games[i].clone();
+            let g = &mut cfg.pc_games[j];
+            // One only just added has nothing but a guessed platform.
+            let fresh = [&g.title, &g.year, &g.genre, &g.args].iter().all(|s| s.is_empty());
+            for (to, from) in [(&mut g.title, old.title), (&mut g.year, old.year), (&mut g.genre, old.genre), (&mut g.args, old.args), (&mut g.developer, old.developer)] {
+                if !from.is_empty() && (fresh || to.is_empty()) {
+                    *to = from;
+                }
+            }
+            cfg.pc_games.remove(i);
+        }
+    }
+    if let Some(tab) = cfg.platform_moves.remove(&old_id) {
+        cfg.platform_moves.entry(new_id.clone()).or_insert(tab);
+    }
+    let pics = state.data.join("titlescreens").join("pc");
+    let pic = |key: &str| IMAGE_EXTS.iter().map(|e| pics.join(format!("{key}.{e}"))).find(|p| p.is_file());
+    if let (Some(p), None) = (pic(&old_key), pic(&new_key)) {
+        // Copied: going back to an earlier day brings the old path back.
+        let _ = fs::copy(&p, pics.join(&new_key).with_extension(p.extension().unwrap_or_default()));
+    }
+    let _l = state.lock.lock().unwrap();
+    if let Ok(mut stats) = state.stats() {
+        if let Some(old) = stats.remove(&old_id) {
+            let s = stats.entry(new_id).or_default();
+            s.favorite |= old.favorite;
+            s.play_count += old.play_count;
+            s.last_played = s.last_played.max(old.last_played);
+            s.playtime_secs += old.playtime_secs;
+            state.save_stats(&stats);
+        }
+    }
+}
+
+/// Look under a folder for the PC games that are missing, by the ends of their old paths: the game's own folder will do, and
+/// so will the one that holds them all. Returns how many were found.
+fn find_missing_pc(state: &AppState, cfg: &mut Config, root: &Path) -> usize {
+    let missing: Vec<String> = cfg.pc_games.iter().map(|g| g.exe.clone()).filter(|e| !Path::new(e).is_file()).collect();
+    let mut n = 0;
+    for was in missing {
+        let names: Vec<_> = Path::new(&was).components().filter(|c| matches!(c, std::path::Component::Normal(_))).collect();
+        // The longest end first: the surest.
+        let at = (0..names.len()).map(|k| root.join(names[k..].iter().collect::<PathBuf>())).find(|p| {
+            p.is_file() && missing_twin(cfg, p).is_some_and(|i| cfg.pc_games[i].exe == was)
+        });
+        if let Some(p) = at {
+            let i = cfg.pc_games.iter().position(|g| g.exe == was).unwrap();
+            move_pc_game(state, cfg, i, &p.to_string_lossy());
+            n += 1;
+        }
+    }
+    n
 }
 
 /// Add a folder: a game (either layout) is added on its own; any other folder is added as a ports folder, its games
@@ -862,21 +969,31 @@ pub fn add_path(state: &AppState, path: String) -> Result<Added, String> {
         let r = r.to_lowercase();
         r != key.to_lowercase() && !r.starts_with(&under)
     });
+    let moved = find_missing_pc(state, &mut cfg, &p);
     let mut counts = BTreeMap::new();
     let mut names = BTreeMap::new();
     if port_exe(&p).is_some() {
         let m = machine_of(&port_exe(&p).unwrap());
         counts.insert(m.family.clone(), 1);
         names.insert(m.family, m.family_name);
-        if !cfg.games.iter().any(|g| g.eq_ignore_ascii_case(&key)) {
-            cfg.games.push(key.clone());
-        }
+        // The same port at a place it is no longer at is this one. And this one is wanted now, so it comes before any other
+        // copy of it (the first of a name is the one shown).
+        cfg.games.retain(|g| {
+            let g = Path::new(g);
+            let twin = g.file_name().zip(p.file_name()).is_some_and(|(a, b)| a.eq_ignore_ascii_case(b));
+            !(g.to_string_lossy().eq_ignore_ascii_case(&key) || twin && port_exe(g).is_none())
+        });
+        cfg.games.insert(0, key);
         state.save_config(&cfg)?;
-        return Ok(Added { kind: "game".into(), counts, names });
+        return Ok(Added { kind: "game".into(), counts, names, moved });
     }
     let found = find_games(&p);
+    if found.is_empty() && moved > 0 {
+        state.save_config(&cfg)?;
+        return Ok(Added { kind: "moved".into(), counts, names, moved });
+    }
     if found.is_empty() {
-        return Err(format!("No ports in {}: a port is a folder with a *Port.exe in it, in Release\\ or in b\\Release\\, or a PC Engine port (pce-dragdrop-port.json).", p.display()));
+        return Err(format!("No ports in {}. A PC game is added by its .exe; a port is a folder with a *Port.exe in it, in Release\\ or in b\\Release\\, or a PC Engine port (pce-dragdrop-port.json).", p.display()));
     }
     for d in &found {
         if let Some(exe) = port_exe(d) {
@@ -890,21 +1007,25 @@ pub fn add_path(state: &AppState, path: String) -> Result<Added, String> {
     }
     state.save_config(&cfg)?;
     recover_in(&found);
-    Ok(Added { kind: "ports".into(), counts, names })
+    Ok(Added { kind: "ports".into(), counts, names, moved })
 }
 
 pub fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
     let exe = exe.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(exe.to_path_buf());
     let key = exe.to_string_lossy().into_owned();
     let mut cfg = state.config()?;
-    if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
+    let twin = missing_twin(&cfg, &exe);
+    if let Some(i) = twin {
+        move_pc_game(state, &mut cfg, i, &key);
+    } else if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
         // Its original machine, when what lies beside it tells (the Platform field; the user can change it).
         let developer = origin::detect(&exe).map(|o| o.machine).unwrap_or_default();
         cfg.pc_games.push(PcGame { exe: key.clone(), developer, ..Default::default() });
     }
     state.save_config(&cfg)?;
     Ok(Added {
-        kind: "pc".into(),
+        kind: if twin.is_some() { "moved" } else { "pc" }.into(),
+        moved: twin.is_some() as usize,
         counts: BTreeMap::from([("pc".to_string(), 1)]),
         names: BTreeMap::from([("pc".to_string(), "PC Ports".to_string())]),
     })
@@ -1477,8 +1598,12 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
         Err(msg)
     };
     if !g.exe.is_file() {
-        return fail(state, format!("{} is gone", g.exe.display()));
+        return fail(state, format!("{} is not there. If the game was moved, drop its folder{} on this window.", g.exe.display(), if g.family == "pc" { " or its .exe" } else { "" }));
     }
+    let folder = match if g.family == "pc" { Ok(None) } else { game_folder(Path::new(&g.dir), &g.exe) } {
+        Ok(f) => f,
+        Err(e) => return fail(state, e),
+    };
     let dir = g.exe.parent().unwrap().to_path_buf();
     let settings = dir.join("settings.ini");
     let is_pc = g.family == "pc"; // a PC game's files are its own: no settings layer, no log
@@ -1523,6 +1648,9 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
                 use std::os::windows::process::CommandExt;
                 c.raw_arg(args);
             }
+        }
+        if let Some(f) = folder {
+            c.arg(f);
         }
         c
     };
@@ -1771,6 +1899,72 @@ mod tests {
         assert!(shown().iter().all(|g| g.1 == "Coin Op" && g.2 == "Williams"));
         go("").unwrap();
         assert!(shown().iter().map(|g| &g.1).eq(own.iter().map(|g| &g.1)));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// PortBox and its games copied to another computer: what is dropped takes the place of what is missing.
+    #[test]
+    fn dropped_games_replace_missing_ones() {
+        let s = test_state("moved");
+        let real = fs::canonicalize(&s.data).unwrap();
+        let real = PathBuf::from(real.to_string_lossy().trim_start_matches(r"\\?\"));
+        let make = |at: &str| { let p = real.join(at.replace('/', "\\")); fs::create_dir_all(p.parent().unwrap()).unwrap(); fs::write(&p, b"").unwrap(); p };
+        let pc = |exe: &str, title: &str| PcGame { exe: exe.into(), title: title.into(), args: "-w".into(), ..Default::default() };
+        let old = |g: &PcGame| format!("pc/{}", pc_key(&g.exe));
+        let (a, b, c, d) = (pc(r"Q:\old\Alpha\Alpha.exe", "A"), pc(r"Q:\old\Beta\bin\Beta.exe", "B"), pc(r"Q:\old\Gamma\game.exe", "C"), pc(r"Q:\old\Delta\game.exe", "D"));
+        s.save_config(&Config { pc_games: vec![a.clone(), b.clone(), c.clone(), d.clone()], games: vec![r"Q:\old\Black Tiger".into()],
+            platform_moves: BTreeMap::from([(old(&a), "coinop".into())]), platform_names: BTreeMap::from([("coinop".into(), "Coin Op".into())]), ..Default::default() }).unwrap();
+        toggle_favorite(&s, old(&a)).unwrap();
+        make(&format!("titlescreens/pc/{}.png", pc_key(&a.exe)));
+        let add = |p: &Path| add_path(&s, p.to_string_lossy().into_owned());
+        let exe = |t: &str| PathBuf::from(&s.config().unwrap().pc_games.iter().find(|g| g.title == t).unwrap().exe);
+        library(&s).unwrap();
+
+        // Its program dropped, from a renamed folder: the same tile, with all it had.
+        let at = make("new/Alpha 2/Alpha.exe");
+        assert_eq!(add(&at).unwrap().kind, "moved");
+        assert_eq!((exe("A"), s.config().unwrap().pc_games.len()), (at.clone(), 4));
+        let g = library(&s).unwrap().games.into_iter().find(|g| g.title == "A").unwrap();
+        assert!(g.stats.favorite && g.tab == "coinop" && g.args == "-w" && g.image_path.is_some());
+        assert_eq!(add(&at).unwrap().kind, "pc", "nothing is missing any more");
+
+        // A name many games have needs its folder too.
+        assert_eq!(add(&make("new/Other/game.exe")).unwrap().kind, "pc");
+        let at = make("new/games/Gamma/game.exe");
+        assert_eq!(add(at.parent().unwrap()).unwrap().kind, "moved");
+        assert_eq!((exe("C"), exe("D")), (at, PathBuf::from(&d.exe)));
+
+        // Added a second time by an older PortBox: dropped again, the two become one. The folder of folders finds the rest.
+        let (at_b, at_d) = (make("new/games/Beta/bin/Beta.exe"), make("new/games/Delta/game.exe"));
+        let mut cfg = s.config().unwrap();
+        cfg.pc_games.push(PcGame { exe: at_b.to_string_lossy().into_owned(), developer: "Wii".into(), ..Default::default() });
+        s.save_config(&cfg).unwrap();
+        assert_eq!(add(&real.join("new").join("games")).unwrap().moved, 2);
+        assert_eq!((exe("B"), exe("D"), s.config().unwrap().pc_games.len()), (at_b, at_d, 5));
+        assert!(add(&real.join("new").join("games")).is_err());
+
+        // A port: the old place is forgotten, the new one is played.
+        let port = make("ports here/Black Tiger/BlktigerPort.exe");
+        assert_eq!(add(port.parent().unwrap()).unwrap().kind, "game");
+        assert_eq!(s.config().unwrap().games, [port.parent().unwrap().to_string_lossy()]);
+        assert_eq!(library(&s).unwrap().games.iter().find(|g| g.family == "blktiger").unwrap().exe, port);
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    #[test]
+    fn a_copied_type_x_port_finds_its_game() {
+        let s = test_state("game-path");
+        let port = s.data.join("ports").join("Raiden IV");
+        let exe = port.join("b").join("Release").join("TypeXPort.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        assert_eq!(game_folder(&port, &exe), Ok(None));
+        fs::write(exe.with_file_name("game.path"), b"Q:\\old\\games\\Raiden IV [Type X\xb2]\n").unwrap();
+        assert!(game_folder(&port, &exe).unwrap_err().contains("Raiden IV [Type X²]"));
+        let game = s.data.join("games").join("Raiden IV [Type X²]");
+        fs::create_dir_all(&game).unwrap();
+        assert_eq!(game_folder(&port, &exe), Ok(Some(game.clone())));
+        fs::write(exe.with_file_name("game.path"), game.to_string_lossy().as_bytes()).unwrap();
+        assert_eq!(game_folder(&port, &exe), Ok(None), "it is where the port looks");
         let _ = fs::remove_dir_all(&s.data);
     }
 
