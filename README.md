@@ -1,4 +1,4 @@
-# PortBox (egui)
+# PortBox
 
 ![PortBox — the Capcom CPS-1 tab, one tile per game's title screen](docs/screenshot-cps1.png)
 
