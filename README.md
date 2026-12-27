@@ -25,8 +25,8 @@ import here.
 
 ## Platforms and ports
 
-- **Tabs:** one per platform found, then GLOBAL SETTINGS. Drag a tab along the top to move it; its order (and which
-  are shown) is also set in Settings › PortBox › Platform Tabs, and is kept as `tab_order` in `data\portbox.json`.
+- **Categories** (the tabs along the top): one per kind of port found, then GLOBAL SETTINGS. Drag a tab along the top to move it; its order (and which
+  are shown) is also set in Settings › PortBox › Categories, and is kept as `tab_order` in `data\portbox.json`.
 - **Platform detection:** a port's program names its platform — NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, SnesPort.exe → Super Nintendo,
   CPS1Port.exe / CPS2Port.exe / Cps3Port.exe → Capcom CPS (boards CPS-1, CPS-2, CPS-3), ToaplanPort.exe → Toaplan, AjaxPort.exe → Konami,
   StvPort.exe → Sega ST-V, TypeXPort.exe → Taito Type X. Another `<Name>Port.exe` gets a tab
@@ -40,31 +40,32 @@ import here.
   overlay, sound, menu opacity/mouse hiding and Hotkeys & States (its `[controller.states]` is the other runners', with
   Pause and Performance overlay added).
 - **Ports folders** (Settings › Ports & Games, or the + button, or drop folders on the window): a recompiler project,
-  its `.local\ports`, a folder of ports, or a folder of platform folders of ports. Each game goes to its platform's tab on its
+  its `.local\ports`, a folder of ports, or a folder of platform folders of ports. Each game goes to its category on its
   own. On first start PortBox lists the `.local\ports` of every project beside it.
 - **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
   `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
 - **PC Ports:** any program, added by picking its `.exe` (the **+** button › *PC game…*, the *+ Add a PC game* tile on
   that tab, Settings › Ports & Games) or dropping it on the window. A port's own `*Port.exe` dropped there adds
   its port instead. PortBox knows only what you give it: title (default: the program's folder, skipping bin/x64/Win64...),
-  year, platform, genre, series and launch options, all edited in the game's panel and kept in
-  `data\portbox.json` (the platform as `developer`). It starts in its own folder, with the options passed as
+  year, original platform, genre and launch options, all edited in the game's panel and kept in
+  `data\portbox.json` (the original platform as `developer`). It starts in its own folder, with the options passed as
   typed; Settings never touch it, nor its files.
-  The platform is guessed when a PC game is added, and by *Detect Platform* in its panel
+  The original platform is guessed when a PC game is added, and by *Detect original platform* in its panel
   (`src/origin.rs`), from what lies beside the program, up to three folders down: a ROM (.z64, .sfc, .xex...), a disc
   image's header (GameCube, Wii, Xbox, PlayStation), a console's unpacked folders (`exefs` Switch, `sys\boot.bin`
   GameCube/Wii, `code`+`content` Wii U, `sce_sys` PS4), a MAME `.chd` (Arcade) or Triforce saves. Switch and Switch 2
   look alike, so both come out as Nintendo Switch; with nothing to go on the field stays for you. The tile shows the
-  platform beside the year.
+  original platform beside the year.
 - **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
   ports folder is then listed in Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
   back the removed games in it.
-- **Moving a game to another tab:** its ⚙ panel › *Platform…* shows it under another platform's tab, PC Ports, or a
-  new tab you name (*New platform…*); *Back to <platform>* undoes it. The game keeps its platform's settings, global
-  overrides and title screen, and its platform's Global Settings move with it: Settings has one tab per library tab,
+- **Moving a game to another category:** its ⚙ panel › *Category…* shows it under another one, PC Ports, or a
+  new one you name (*New category…*); *Back to <category>* undoes it. Several at once: pick them with the pencil, *Edit…*, and choose the
+  *Category* from its list, or type a new one (*Original Platform* is only what their tiles say). The game keeps its platform's settings, global
+  overrides and title screen, and its platform's Global Settings move with it: Settings has one tab per category,
   named as it is, holding the settings of every platform shown there (a port moved to PC Ports has its settings on the
-  PC Ports tab; several platforms in one tab each have their own cards). Kept as `platform_moves` (game id → tab) and `platform_names` in
+  PC Ports tab; several platforms in one category each have their own cards). Kept as `platform_moves` (game id → tab) and `platform_names` in
   `data\portbox.json`.
 - **Title screens:** `data\titlescreens\<platform>\<Title>.png` (set from a game's panel: *Title screen…*), else
   any picture in the game's own `.titlescreen\` folder (the newest if there are several; for a PC game, in its
@@ -75,20 +76,20 @@ import here.
 
 ## Library
 
-Group by Genre, Year, Decade, Series, Developer, A–Z, Favorites, and on Capcom CPS also **Platform** (CPS-1 / CPS-2 /
-CPS-3); sort by title, year, recently or most played (and Platform on Capcom CPS). Each tab keeps its own choice. The group at
+Group by Genre, Year, Decade, Developer, **Original Platform**, A–Z or Favorites (on Capcom CPS: CPS-1 / CPS-2 /
+CPS-3); sort by title, year, recently or most played (and Original Platform on Capcom CPS). Each category keeps its own choice. The group at
 the top of the scroll is named in the header line. Keyboard: arrows, Enter plays, `I` details, `F` favorite, Ctrl+Tab next
 tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
 
-- **Search** looks at title, year, genre, series and maker, in any order, and forgives spaces and punctuation: `thunderforce`
+- **Search** looks at title, year, genre and maker, in any order, and forgives spaces and punctuation: `thunderforce`
   finds Thunder Force, `final 1989` finds Final Fight.
 - **Unplayed** (beside the search) shows only games never started from PortBox. **Pick one for me** (the dice) opens the panel of
   a random game among those shown, never-played ones first.
-- **Editing details:** a port's panel has *Edit details...* for its title, year, platform name, developer, genre and series; a PC
+- **Editing details:** a port's panel has *Edit details...* for its title, year, category, original platform, developer and genre; a PC
   game's panel has the same fields. For several games at once, the pencil beside the search (or Ctrl+click), pick tiles (Ctrl+A for
   all), then *Edit...*; only the fields you change are changed, and *Undo* puts them back. A port's changes are kept as
   `port_details` in `data\portbox.json`: an emptied field, or *Use PortBox's own*, brings back what PortBox knows by itself. The
-  platform here is only a name; *Platform...* moves the game to another tab, and neither changes its settings or its files.
+  *Original Platform* is only a name; *Category* moves the game to another tab, and neither changes its settings or its files.
 - **Close game...** in a running game's panel asks it to quit, and ends it after five seconds if it has not. **Open log** shows
   a port's last console output.
 - PortBox opens one window: starting it again brings the open one to the front.

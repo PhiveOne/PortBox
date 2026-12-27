@@ -343,6 +343,28 @@ impl<'a> W<'a> {
         self.p.rect(r, 6, bg, Stroke::new(1.0, if focus { self.t.accent } else { self.t.line }), StrokeKind::Inside);
         self.edit(r.shrink2(vec2(10.0, 0.0)), id, s, hint)
     }
+    /// A field to type in, with an arrow at its end that lists names to choose from.
+    pub fn combo(&mut self, r: Rect, id: Id, s: &mut String, hint: &str, opts: &[String], bg: Color32) -> Response {
+        let t = self.t;
+        let b = r.with_min_x(r.right() - 34.0);
+        let q = self.hit(b, id.with("list"));
+        let open = Popup::is_id_open(self.ui.ctx(), id.with("pop"));
+        let focus = self.ui.memory(|m| m.has_focus(id));
+        self.p.rect(r, 6, bg, Stroke::new(1.0, if focus || open { t.accent } else { t.line }), StrokeKind::Inside);
+        let c = b.center();
+        self.p.add(Shape::convex_polygon(vec![c + vec2(-4.5, -2.5), c + vec2(4.5, -2.5), c + vec2(0.0, 3.0)], if q.hovered() || open { Color32::WHITE } else { Color32::from_gray(153) }, Stroke::NONE));
+        let list = Popup::menu(&q).id(id.with("pop")).anchor(r).gap(4.0).width(r.width()).frame(pop_frame(t)).show(|ui| {
+            ScrollArea::vertical().max_height(330.0).show(ui, |ui| {
+                ui.spacing_mut().item_spacing = Vec2::ZERO;
+                for o in opts {
+                    if pop_item(ui, t, r.width() - 10.0, o, "", o == s) { *s = o.clone(); }
+                }
+            });
+        });
+        // Over a form that keeps itself on top, also when opened again.
+        if let Some(l) = list { self.ui.ctx().move_to_top(l.response.layer_id); }
+        self.edit(r.with_max_x(b.left()).shrink2(vec2(10.0, 0.0)), id, s, hint)
+    }
     pub fn edit(&mut self, r: Rect, id: Id, s: &mut String, hint: &str) -> Response {
         let e = TextEdit::singleline(s).id(id).frame(Frame::NONE).margin(Margin::ZERO).font(font(UI, 14.0)).text_color(self.t.text)
             .hint_text(RichText::new(hint).font(font(UI, 14.0)).color(self.t.text3)).vertical_align(Align::Center).desired_width(r.width());

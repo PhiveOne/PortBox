@@ -103,15 +103,13 @@ pub struct Details {
     pub developer: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub genre: String,
-    #[serde(skip_serializing_if = "String::is_empty")]
-    pub series: String,
 }
 impl Details {
-    pub fn fields(&self) -> [&String; 6] {
-        [&self.title, &self.year, &self.platform, &self.developer, &self.genre, &self.series]
+    pub fn fields(&self) -> [&String; 5] {
+        [&self.title, &self.year, &self.platform, &self.developer, &self.genre]
     }
-    pub fn fields_mut(&mut self) -> [&mut String; 6] {
-        [&mut self.title, &mut self.year, &mut self.platform, &mut self.developer, &mut self.genre, &mut self.series]
+    pub fn fields_mut(&mut self) -> [&mut String; 5] {
+        [&mut self.title, &mut self.year, &mut self.platform, &mut self.developer, &mut self.genre]
     }
 }
 
@@ -161,8 +159,6 @@ pub struct PcGame {
     pub developer: String,
     #[serde(default)]
     pub genre: String,
-    #[serde(default)]
-    pub series: String,
 }
 
 /// A PC game's id ("pc/<hash of its program's path>"), kept when it is renamed.
@@ -213,7 +209,6 @@ pub struct Game {
     pub year: String,
     pub developer: String,
     pub genre: String,
-    pub series: String,
     pub dir: String,
     pub added: bool,
     pub has_settings: bool,
@@ -433,7 +428,6 @@ pub fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
         year: e.year,
         developer: if e.developer.is_empty() { "Unknown".into() } else { e.developer },
         genre: if e.genre.is_empty() { "Other".into() } else { e.genre },
-        series: e.series,
         has_settings: exe.with_file_name("settings.ini").is_file(),
         has_log: exe.with_file_name(LOG_FILE).is_file(),
         program: String::new(),
@@ -530,7 +524,6 @@ pub fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
         year: pc.year.clone(),
         developer: if pc.developer.is_empty() { "Unknown".into() } else { pc.developer.clone() },
         genre: if pc.genre.is_empty() { "Other".into() } else { pc.genre.clone() },
-        series: pc.series.clone(),
         has_settings: false,
         has_log: false,
         program: pc.exe.clone(),
@@ -542,7 +535,8 @@ pub fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
         tab_name: "PC Ports".into(),
         board: "pc".into(),
         board_name: "PC".into(),
-        platform: "PC".into(),
+        // What its Platform field says (kept as the developer), so no tab shows a "PC" that cannot be changed.
+        platform: if pc.developer.is_empty() { "PC".into() } else { pc.developer.clone() },
         own: Details::default(),
         edited: false,
         added: true,
@@ -685,11 +679,10 @@ pub fn library(state: &AppState) -> Result<Library, String> {
             platform: g.platform.clone(),
             developer: plain(&g.developer, "Unknown"),
             genre: plain(&g.genre, "Other"),
-            series: g.series.clone(),
         };
         if let Some(d) = cfg.port_details.get(&g.id) {
             g.edited = true;
-            for (to, v) in [&mut g.title, &mut g.year, &mut g.platform, &mut g.developer, &mut g.genre, &mut g.series].into_iter().zip(d.fields()) {
+            for (to, v) in [&mut g.title, &mut g.year, &mut g.platform, &mut g.developer, &mut g.genre].into_iter().zip(d.fields()) {
                 if !v.is_empty() {
                     *to = v.clone();
                 }
@@ -697,7 +690,7 @@ pub fn library(state: &AppState) -> Result<Library, String> {
         }
     }
     games.sort_by(|a, b| a.title.to_lowercase().cmp(&b.title.to_lowercase()));
-    // A tab's name: a machine's own, PC Ports, or one made with "New platform…".
+    // A tab's name: a machine's own, PC Ports, or one made with "New category…".
     let mut names: BTreeMap<String, String> = games.iter().map(|g| (g.family.clone(), g.family_name.clone())).collect();
     names.insert("pc".into(), "PC Ports".into());
     for (id, n) in &cfg.platform_names {
@@ -917,7 +910,7 @@ pub fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
     })
 }
 
-/// Change what PortBox knows of a PC game (title, year, developer, genre, series, launch options); "" is the default.
+/// Change what PortBox knows of a PC game (title, year, developer, genre, launch options); "" is the default.
 pub fn set_pc_game(state: &AppState, id: String, info: PcGame) -> Result<(), String> {
     let mut cfg = state.config()?;
     let g = cfg.pc_games.iter_mut().find(|g| format!("pc/{}", pc_key(&g.exe)) == id).ok_or("no such PC game")?;
@@ -925,14 +918,18 @@ pub fn set_pc_game(state: &AppState, id: String, info: PcGame) -> Result<(), Str
     state.save_config(&cfg)
 }
 
-/// What to change on the games given, by field: title, year, platform, developer, genre, series; None leaves a field as
+/// What to change on the games given, by field: title, year, platform, developer, genre; None leaves a field as
 /// each game has it. For a port "" is PortBox's own value again. A PC game has no developer beside its platform.
-pub type Edit = [Option<String>; 6];
+pub type Edit = [Option<String>; 5];
 /// Games' details as they were before an edit, for `put_info`.
 #[derive(Clone, Default)]
 pub struct Before {
     pub pc: Vec<PcGame>,
     pub ports: Vec<(String, Option<Details>)>,
+    /// The games moved to another tab, each with the tab it was moved to before; the tabs' names then; the new tab's name.
+    pub moves: Vec<(String, Option<String>)>,
+    pub names: BTreeMap<String, String>,
+    pub moved_to: String,
 }
 impl Before {
     pub fn len(&self) -> usize {
@@ -940,20 +937,73 @@ impl Before {
     }
 }
 
-/// Change several games' details, ports' and PC games' alike; gives them as they were.
-pub fn edit_info(state: &AppState, ids: &HashSet<String>, e: &Edit) -> Result<Before, String> {
+/// The tab a typed platform names (its id and name), whatever the case of the letters.
+fn tab_named(games: &HashMap<String, Game>, typed: &str) -> Option<(String, String)> {
+    let is = |n: &str| n.to_lowercase() == typed.trim().to_lowercase();
+    if is("PC Ports") {
+        return Some(("pc".into(), "PC Ports".into()));
+    }
+    games.values().find(|g| is(&g.tab_name)).map(|g| (g.tab.clone(), g.tab_name.clone()))
+        .or_else(|| games.values().find(|g| is(&g.family_name)).map(|g| (g.family.clone(), g.family_name.clone())))
+}
+
+/// A new tab's id, made from its name.
+fn tab_id(name: &str) -> Result<String, String> {
+    let slug: String = name.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+    if slug.is_empty() || slug == "settings" {
+        return Err(format!("\"{name}\" cannot be a category name."));
+    }
+    Ok(slug)
+}
+
+/// Change several games' details, ports' and PC games' alike; gives them as they were. `tab` moves them to the tab of that
+/// name, a new one if there is none; "" puts each back under its own platform's.
+pub fn edit_info(state: &AppState, ids: &HashSet<String>, e: &Edit, tab: Option<&str>) -> Result<Before, String> {
     let mut cfg = state.config()?;
     let mut old = Before::default();
+    let games = state.games.lock().unwrap();
+    if let Some(name) = tab.map(str::trim) {
+        old.names = cfg.platform_names.clone();
+        let to = if name.is_empty() {
+            None
+        } else if let Some(t) = tab_named(&games, name) {
+            Some(t)
+        } else {
+            let id = tab_id(name)?;
+            // "Coin-Op" beside "Coin Op" is the same tab, under the name it has.
+            let there = games.values().find(|g| g.tab == id).map(|g| g.tab_name.clone())
+                .or_else(|| games.values().find(|g| g.family == id).map(|g| g.family_name.clone()));
+            if there.is_none() {
+                cfg.platform_names.insert(id.clone(), name.to_string());
+            }
+            Some((id, there.unwrap_or_else(|| name.to_string())))
+        };
+        let mut going: Vec<&Game> = ids.iter().filter_map(|id| games.get(id)).collect();
+        going.sort_by(|a, b| a.id.cmp(&b.id));
+        for g in going {
+            let t = to.as_ref().map_or(&g.family, |t| &t.0);
+            if *t == g.tab {
+                continue;
+            }
+            old.moves.push((g.id.clone(), cfg.platform_moves.get(&g.id).cloned()));
+            if *t == g.family {
+                cfg.platform_moves.remove(&g.id);
+            } else {
+                cfg.platform_moves.insert(g.id.clone(), t.clone());
+            }
+        }
+        old.moved_to = to.map_or("their own categories".into(), |t| t.1);
+        drop_unused_names(&mut cfg);
+    }
     for g in cfg.pc_games.iter_mut().filter(|g| ids.contains(&format!("pc/{}", pc_key(&g.exe)))) {
         old.pc.push(g.clone());
-        let [title, year, platform, _, genre, series] = e;
-        for (to, v) in [(&mut g.title, title), (&mut g.year, year), (&mut g.developer, platform), (&mut g.genre, genre), (&mut g.series, series)] {
+        let [title, year, platform, _, genre] = e;
+        for (to, v) in [(&mut g.title, title), (&mut g.year, year), (&mut g.developer, platform), (&mut g.genre, genre)] {
             if let Some(v) = v {
                 *to = v.clone();
             }
         }
     }
-    let games = state.games.lock().unwrap();
     let mut ports: Vec<&Game> = ids.iter().filter_map(|id| games.get(id)).filter(|g| g.family != "pc").collect();
     ports.sort_by(|a, b| a.id.cmp(&b.id));
     for g in ports {
@@ -988,6 +1038,16 @@ pub fn put_info(state: &AppState, old: Before) -> Result<(), String> {
             None => cfg.port_details.remove(&id),
         };
     }
+    for (id, tab) in old.moves {
+        match tab {
+            Some(t) => cfg.platform_moves.insert(id, t),
+            None => cfg.platform_moves.remove(&id),
+        };
+    }
+    for (tab, name) in old.names {
+        cfg.platform_names.entry(tab).or_insert(name);
+    }
+    drop_unused_names(&mut cfg);
     state.save_config(&cfg)
 }
 
@@ -1030,14 +1090,8 @@ pub fn set_platform(state: &AppState, id: String, tab: String, name: Option<Stri
     let mut cfg = state.config()?;
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
     let tab = match &name {
-        Some(n) => {
-            let slug: String = n.to_lowercase().chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-            if slug.is_empty() || slug == "settings" {
-                return Err(format!("\"{n}\" cannot be a platform name."));
-            }
-            slug
-        }
-        None if tab.trim().is_empty() => return Err("No platform given.".into()),
+        Some(n) => tab_id(n)?,
+        None if tab.trim().is_empty() => return Err("No category given.".into()),
         None => tab,
     };
     if tab == g.family {
@@ -1051,11 +1105,15 @@ pub fn set_platform(state: &AppState, id: String, tab: String, name: Option<Stri
             cfg.platform_names.insert(tab.clone(), n);
         }
     }
-    // Names of tabs no game is moved to any more go.
-    let used: HashSet<String> = cfg.platform_moves.values().cloned().collect();
-    cfg.platform_names.retain(|t, _| used.contains(t));
+    drop_unused_names(&mut cfg);
     state.save_config(&cfg)?;
     Ok(tab)
+}
+
+/// Names of tabs no game is moved to any more go.
+fn drop_unused_names(cfg: &mut Config) {
+    let used: HashSet<String> = cfg.platform_moves.values().cloned().collect();
+    cfg.platform_names.retain(|t, _| used.contains(t));
 }
 
 // ---------------------------------------------------------------------------------------------------- export / import
@@ -1646,12 +1704,56 @@ mod tests {
         let pc = |n: &str, dev: &str| PcGame { exe: format!("X:\\{n}\\{n}.exe"), title: n.into(), developer: dev.into(), args: "-w".into(), ..Default::default() };
         s.save_config(&Config { pc_games: vec![pc("a", "Playstation"), pc("b", "Wii"), pc("c", "Wii")], ..Default::default() }).unwrap();
         let ids: HashSet<String> = ["a", "b"].iter().map(|n| format!("pc/{}", pc_key(&format!("X:\\{n}\\{n}.exe")))).collect();
-        let old = edit_info(&s, &ids, &[None, None, None, Some("nobody".into()), Some("Racing".into()), None]).unwrap();
+        let old = edit_info(&s, &ids, &[None, None, None, Some("nobody".into()), Some("Racing".into())], None).unwrap();
         let g = s.config().unwrap().pc_games;
         assert_eq!(g.iter().map(|g| (g.genre.as_str(), g.developer.as_str())).collect::<Vec<_>>(), [("Racing", "Playstation"), ("Racing", "Wii"), ("", "Wii")]);
         assert!(g.iter().all(|g| g.args == "-w" && !g.title.is_empty()));
         put_info(&s, old).unwrap();
         assert!(s.config().unwrap().pc_games.iter().all(|g| g.genre.is_empty()));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// Several games picked and a Platform typed: they move to that tab, new or not, keep their labels, and Undo puts them back.
+    #[test]
+    fn a_typed_platform_moves_the_games() {
+        let s = test_state("typed-tab");
+        let dir = s.data.join("ports").join("Black Tiger");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("BlktigerPort.exe"), b"").unwrap();
+        let pc = PcGame { exe: "X:\\a\\a.exe".into(), title: "a".into(), developer: "Arcade".into(), ..Default::default() };
+        s.save_config(&Config { pc_games: vec![pc], ports_dirs: vec![s.data.join("ports").to_string_lossy().into_owned()], ..Default::default() }).unwrap();
+        let shown = || { let mut v: Vec<_> = library(&s).unwrap().games.into_iter().map(|g| (g.title, g.tab_name, g.platform)).collect(); v.sort(); v };
+        let ids: HashSet<String> = library(&s).unwrap().games.into_iter().map(|g| g.id).collect();
+        assert_eq!(ids.len(), 2);
+        let go = |to: &str| edit_info(&s, &ids, &Edit::default(), Some(to));
+        // A name no tab has makes one; the labels stay.
+        let own = shown();
+        let old = go("Coin Op").unwrap();
+        assert_eq!((old.moves.len(), old.moved_to.as_str()), (2, "Coin Op"));
+        let before = shown();
+        assert!(before.iter().all(|g| g.1 == "Coin Op"));
+        assert_eq!(before.iter().map(|g| &g.2).collect::<Vec<_>>(), own.iter().map(|g| &g.2).collect::<Vec<_>>());
+        put_info(&s, old).unwrap();
+        assert_eq!(shown(), own);
+        assert!(s.config().unwrap().platform_names.is_empty());
+        go("Coin Op").unwrap();
+        assert!(shown() == before && go("coin-op").unwrap().moves.is_empty() && shown() == before);
+        assert!(go("!!").is_err() && shown() == before);
+        let old = go("pc ports").unwrap();
+        assert_eq!((old.moves.len(), old.moved_to.as_str()), (2, "PC Ports"));
+        let after = shown();
+        assert!(after.iter().all(|g| g.1 == "PC Ports"));
+        assert_eq!(after.iter().map(|g| &g.2).collect::<Vec<_>>(), before.iter().map(|g| &g.2).collect::<Vec<_>>());
+        assert!(s.config().unwrap().platform_names.is_empty());
+        put_info(&s, old).unwrap();
+        assert_eq!(shown(), before);
+        // The label alone moves nothing; an emptied Platform puts each back under its own.
+        let mut e = Edit::default();
+        e[2] = Some("Williams".into());
+        assert!(edit_info(&s, &ids, &e, None).unwrap().moves.is_empty());
+        assert!(shown().iter().all(|g| g.1 == "Coin Op" && g.2 == "Williams"));
+        go("").unwrap();
+        assert!(shown().iter().map(|g| &g.1).eq(own.iter().map(|g| &g.1)));
         let _ = fs::remove_dir_all(&s.data);
     }
 
@@ -1668,14 +1770,14 @@ mod tests {
         let set = |i: usize, v: &str| { let mut e = Edit::default(); e[i] = Some(v.into()); e };
         let mut e = set(0, "Sonic 1");
         (e[1], e[2], e[3]) = (Some("1991".into()), Some("Mega Drive".into()), Some("Sonic Team".into()));
-        let old = edit_info(&s, &ids, &e).unwrap();
+        let old = edit_info(&s, &ids, &e, None).unwrap();
         let n = game();
         assert_eq!((n.title.as_str(), n.year.as_str(), n.platform.as_str(), n.developer.as_str()), ("Sonic 1", "1991", "Mega Drive", "Sonic Team"));
         // Nothing but its words changed: the same game, board, picture and settings.
         assert_eq!((&n.id, &n.board, &n.board_name, &n.full_title, &n.genre), (&g.id, &g.board, &g.board_name, &g.full_title, &g.genre));
         // Emptied, or typed as it was: PortBox's own again.
-        edit_info(&s, &ids, &set(0, "")).unwrap();
-        edit_info(&s, &ids, &set(2, &g.platform)).unwrap();
+        edit_info(&s, &ids, &set(0, ""), None).unwrap();
+        edit_info(&s, &ids, &set(2, &g.platform), None).unwrap();
         let n = game();
         assert_eq!((&n.title, &n.platform, n.developer.as_str(), n.edited), (&g.title, &g.platform, "Sonic Team", true));
         put_info(&s, old).unwrap();
@@ -1818,7 +1920,6 @@ mod tests {
             year: String::new(),
             developer: "Unknown".into(),
             genre: "Other".into(),
-            series: String::new(),
             dir: String::new(),
             added: false,
             has_settings: false,
@@ -1883,6 +1984,24 @@ mod tests {
         assert_eq!(date_of(0), "1970-01-01");
         assert_eq!(date_of(1_797_206_400), "2026-12-14");
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// A PC game moved to another tab shows the platform it was given, and a change to it shows too.
+    #[test]
+    fn moved_pc_game_keeps_its_platform() {
+        let s = test_state("moved-pc");
+        let pc = PcGame { exe: "X:\\a\\a.exe".into(), title: "a".into(), developer: "Arcade".into(), ..Default::default() };
+        let id = format!("pc/{}", pc_key(&pc.exe));
+        s.save_config(&Config { pc_games: vec![pc.clone()], ..Default::default() }).unwrap();
+        let game = || library(&s).unwrap().games.into_iter().find(|g| g.id == id).unwrap();
+        game();
+        set_platform(&s, id.clone(), String::new(), Some("Coin Op".into())).unwrap();
+        let g = game();
+        assert_eq!((g.tab.as_str(), g.tab_name.as_str(), g.platform.as_str()), ("coinop", "Coin Op", "Arcade"));
+        set_pc_game(&s, id.clone(), PcGame { developer: "Williams".into(), ..pc.clone() }).unwrap();
+        assert_eq!(game().platform, "Williams");
+        set_pc_game(&s, id.clone(), PcGame { developer: String::new(), ..pc }).unwrap();
+        assert_eq!(game().platform, "PC");
     }
 
     #[test]

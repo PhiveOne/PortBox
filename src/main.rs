@@ -154,7 +154,7 @@ pub struct App {
     pub drawer_top: bool,
     pub drawer_cfg: IniMap,
     pub drawer_cat: String,
-    pub form: [String; 6],
+    pub form: [String; 5],
     pub new_tab: Option<String>,
     pub capture: Option<Capture>,
     confirm: Option<Confirm>,
@@ -273,11 +273,10 @@ impl App {
     }
     pub fn lp(&self) -> LibPrefs {
         let mut l = self.prefs.get(&self.view).cloned().unwrap_or_default();
-        // "Platform" (CPS-1 / CPS-2 / CPS-3) is offered for the Capcom machines only.
-        if self.view != "cps" {
-            if l.group == "machine" { l.group = "genre".into() }
-            if l.sort == "machine" { l.sort = "title".into() }
-        }
+        // Grouping by series is no more; it was used for the original platform.
+        if l.group == "series" { l.group = "machine".into() }
+        // Sorting by original platform (CPS-1 / CPS-2 / CPS-3) is offered for the Capcom machines only.
+        if self.view != "cps" && l.sort == "machine" { l.sort = "title".into() }
         l
     }
     pub fn say(&mut self, ctx: &Context, text: impl Into<String>, err: bool) {
@@ -323,7 +322,7 @@ impl App {
                 self.drawer_open &= self.drawer.is_some();
                 self.tiles.clear();
                 self.lib = lib;
-                self.hay = self.lib.games.iter().map(|g| search::Hay::new([&g.title, &g.full_title, &g.developer, &g.genre, &g.series, &g.year, &g.set, &g.platform, &g.board_name, &g.family_name].map(|s| s.as_str()))).collect();
+                self.hay = self.lib.games.iter().map(|g| search::Hay::new([&g.title, &g.full_title, &g.developer, &g.genre, &g.year, &g.set, &g.platform, &g.board_name, &g.family_name].map(|s| s.as_str()))).collect();
                 if let Some(p) = &mut self.picked { p.retain(|id| self.lib.games.iter().any(|g| g.id == *id)) }
                 if !self.ready {
                     self.ready = true;
@@ -447,7 +446,7 @@ impl App {
                 }));
             }
             Act::AskImport => self.confirm = Some(Confirm { title: "Import PortBox's data from an export?".into(),
-                text: "It replaces the ports folders, games, tab order, theme, favorites, play times, Settings and chosen title screens. What is there now is kept in data\\backups\\ first.".into(),
+                text: "It replaces the ports folders, games, category order, theme, favorites, play times, Settings and chosen title screens. What is there now is kept in data\\backups\\ first.".into(),
                 yes: "Choose the export…", act: Act::Import }),
             Act::Import => ask(Ask::File { title: "Import PortBox's data".into(), kind: "PortBox data", exts: &["zip"] }, Box::new(|d, p| {
                 match crate::core::import_data(&d.state, &p) {
@@ -459,7 +458,7 @@ impl App {
                     Err(e) => d.send(Msg::Say(format!("Import failed: {e}"), true)),
                 }
             })),
-            Act::AskClear => self.confirm = Some(Confirm { title: "Clear every global setting, on every platform?".into(), text: "Each game then uses its own settings again.".into(),
+            Act::AskClear => self.confirm = Some(Confirm { title: "Clear every global setting, in every category?".into(), text: "Each game then uses its own settings again.".into(),
                 yes: "Clear them", act: Act::Clear }),
             Act::Clear => {
                 let old = std::mem::take(&mut self.global);
@@ -524,25 +523,29 @@ impl App {
             Act::ApplyEdit(reset) => {
                 let Some(b) = self.bulk.take() else { return };
                 let e: crate::core::Edit = std::array::from_fn(|i| { let v = b.v[i].trim().to_string(); if reset { Some(String::new()) } else { (v != b.first[i].trim()).then_some(v) } });
-                if e.iter().all(|x| x.is_none()) { return self.say(ctx, "Nothing was changed.", false) }
+                // Category is the tab the games are in; its row comes last in the arrays.
+                let tab = (!reset && b.v[5].trim() != b.first[5].trim()).then(|| b.v[5].trim().to_string());
+                if tab.is_none() && e.iter().all(|x| x.is_none()) { return self.say(ctx, "Nothing was changed.", false) }
                 self.picked = None;
                 // Only ports have details of their own to go back to.
                 let ids: HashSet<String> = if reset { b.ids.into_iter().filter(|i| !i.starts_with("pc/")).collect() } else { b.ids };
-                self.job(move |d| if let Some(old) = d.ok(crate::core::edit_info(&d.state, &ids, &e)) {
+                self.job(move |d| if let Some(old) = d.ok(crate::core::edit_info(&d.state, &ids, &e, tab.as_deref())) {
                     d.scan();
-                    d.send(Msg::Offer(format!("Changed {} game{}.", old.len(), if old.len() == 1 { "" } else { "s" }), false, "Undo", Act::PutInfo(old)));
+                    let n = |n: usize| format!("{n} game{}", if n == 1 { "" } else { "s" });
+                    let done = if old.moves.is_empty() { format!("Changed {}.", n(old.len())) } else { format!("Moved {} to {}.", n(old.moves.len()), old.moved_to) };
+                    d.send(Msg::Offer(done, false, "Undo", Act::PutInfo(old)));
                 });
             }
             Act::PutInfo(old) => self.job(move |d| if d.ok(crate::core::put_info(&d.state, old)).is_some() { d.scan(); d.say("The games are as they were."); }),
             Act::SavePc(i) => {
                 let id = self.lib.games[i].id.clone();
-                let [title, year, developer, genre, series, args] = self.form.clone().map(|s| s.trim().to_string());
-                let info = crate::core::PcGame { exe: String::new(), args, title, year, developer, genre, series };
+                let [title, year, developer, genre, args] = self.form.clone().map(|s| s.trim().to_string());
+                let info = crate::core::PcGame { exe: String::new(), args, title, year, developer, genre };
                 self.job(move |d| if d.ok(crate::core::set_pc_game(&d.state, id, info)).is_some() { d.scan(); d.say("Saved."); });
             }
             Act::Detect(id) => self.job(move |d| match d.ok(crate::core::detect_origin(&d.state, id.clone())) {
                 Some(Some(o)) => { d.say(format!("{}, from {}. Save to keep it.", o.machine, o.from)); d.send(Msg::Detected(id, o.machine)); }
-                Some(None) => d.say("Nothing beside the program tells its platform."),
+                Some(None) => d.say("Nothing beside the program tells its original platform."),
                 None => {}
             }),
         }
@@ -555,22 +558,22 @@ impl App {
         if gs.is_empty() { return }
         // A PC game's platform is kept as its developer; it has no other.
         let of = |g: &crate::core::Game| { let k = |s: &str| library::known(s).to_string(); let pc = g.family == "pc";
-            [g.title.clone(), g.year.clone(), if pc { k(&g.developer) } else { g.platform.clone() }, k(&g.developer), k(&g.genre), g.series.clone()] };
+            [g.title.clone(), g.year.clone(), if pc { k(&g.developer) } else { g.platform.clone() }, k(&g.developer), k(&g.genre), g.tab_name.clone()] };
         let (mut first, mut hint): ([String; 6], [String; 6]) = Default::default();
         for i in 0..6 {
             let mut vals = gs.iter().filter(|g| i != 3 || g.family != "pc").map(|g| of(g)[i].clone());
             let Some(v) = vals.next() else { continue };
-            if vals.all(|x| x == v) { first[i] = v; if one && all_ports { hint[i] = gs[0].own.fields()[i].clone(); } } else { hint[i] = "Differs from game to game".into(); }
+            if vals.all(|x| x == v) { first[i] = v; if one && all_ports { hint[i] = if i == 5 { gs[0].family_name.clone() } else { gs[0].own.fields()[i].clone() }; } } else { hint[i] = "Differs from game to game".into(); }
         }
         let head = if one { format!("Edit {}", gs[0].title) } else { format!("Edit {} games", gs.len()) };
-        let sub = if one && all_ports { "An empty field takes PortBox's own value." } else if one { "" } else { "Only the fields you change are changed." };
+        let sub = if one && all_ports { "An empty field takes PortBox's own value. Choose a Category, or type a new one." } else if one { "Choose a Category, or type a new one." } else { "Only what you change is changed. Choose a Category, or type a new one." };
         let reset = gs.iter().any(|g| g.edited);
         self.bulk = Some(Bulk { ids, v: first.clone(), first, hint, show: [one, true, true, ports > 0, true, true], head, sub, reset });
         ctx.memory_mut(|m| m.request_focus(Id::new(("bulk", if one { 0usize } else { 1 }))));
     }
     fn fill_form(&mut self, g: &crate::core::Game) {
         let k = |s: &str| library::known(s).to_string();
-        self.form = [g.title.clone(), g.year.clone(), k(&g.developer), k(&g.genre), g.series.clone(), g.args.clone()];
+        self.form = [g.title.clone(), g.year.clone(), k(&g.developer), k(&g.genre), g.args.clone()];
     }
 
     // ------------------------------------------------------------------------------------------ keyboard and controller
@@ -798,6 +801,9 @@ impl App {
             let rows = f.show.iter().filter(|s| **s).count();
             let mut pick = None;
             let mut reset = false;
+            let cats: Vec<String> = self.lib.machines.iter().map(|m| m.name.clone()).collect();
+            // While the list of categories is open it lies over the form, and a click beside it only closes it.
+            let listing = Popup::is_any_open(ctx);
             Area::new(layer.id).order(Order::Foreground).fixed_pos(full.min).constrain(false).show(ctx, |ui| {
                 let veil = ui.allocate_rect(full, Sense::click());
                 let p = ui.painter().clone();
@@ -808,12 +814,13 @@ impl App {
                 p.rect(b, 8, t.panel, Stroke::new(1.0, t.raise3b), StrokeKind::Inside);
                 text(&p, b.min + vec2(24.0, 34.0), Align2::LEFT_CENTER, &f.head, HEAD, 18.0, 0.3, t.text, 470.0);
                 text(&p, b.min + vec2(24.0, 62.0), Align2::LEFT_CENTER, f.sub, UI, 13.0, 0.0, t.text3, 470.0);
-                for (at, i) in (0..6).filter(|i| f.show[*i]).enumerate() {
-                    let l = ["Title", "Year", "Platform", "Developer", "Genre", "Series"][i];
+                for (at, i) in [0, 1, 5, 2, 3, 4].into_iter().filter(|i| f.show[*i]).enumerate() {
+                    let l = ["Title", "Year", "Original Platform", "Developer", "Genre", "Category"][i];
                     let y = b.top() + 106.0 + 46.0 * at as f32;
                     text(&p, pos2(b.left() + 24.0, y), Align2::LEFT_CENTER, l, UI, 14.0, 0.0, t.text, 120.0);
                     let r = Rect::from_min_max(pos2(b.left() + 150.0, y - 17.0), pos2(b.right() - 24.0, y + 17.0));
-                    let e = W::new(ui, t).field(r, Id::new(("bulk", i)), &mut f.v[i], &f.hint[i], t.field);
+                    let (id, mut w) = (Id::new(("bulk", i)), W::new(ui, t));
+                    let e = if i == 5 { w.combo(r, id, &mut f.v[i], &f.hint[i], &cats, t.field) } else { w.field(r, id, &mut f.v[i], &f.hint[i], t.field) };
                     if e.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) { pick = Some(true) }
                 }
                 let (yes, w) = W::new(ui, t).btn(pos2(b.left() + 24.0, b.bottom() - 58.0), 36.0, layer.id.with("yes"), None, "Change", 1);
@@ -823,9 +830,9 @@ impl App {
                     let x = b.right() - 24.0 - settings::btn_width(ui, l, 36.0);
                     reset = W::new(ui, t).btn(pos2(x, b.bottom() - 58.0), 36.0, layer.id.with("reset"), None, l, 0).0.on_hover_text("Ports take the details PortBox knows by itself again").clicked();
                 }
-                if yes.clicked() { pick = Some(true) } else if no.clicked() || veil.clicked() && !q.contains_pointer() { pick = Some(false) }
+                if yes.clicked() { pick = Some(true) } else if no.clicked() || veil.clicked() && !q.contains_pointer() && !listing { pick = Some(false) }
             });
-            ctx.move_to_top(layer);
+            if !listing && !Popup::is_any_open(ctx) { ctx.move_to_top(layer); }
             if reset { self.acts.push(Act::ApplyEdit(true)); }
             match pick { Some(true) => self.acts.push(Act::ApplyEdit(false)), Some(false) => self.bulk = None, None => {} }
         }
@@ -920,7 +927,7 @@ impl App {
                 if q.hovered() { w.p.rect_filled(b, 6, t.raise2); }
                 icon(&w.p, ic, b.center(), 18.0, if q.hovered() { Color32::WHITE } else { t.text2 });
                 Popup::menu(&q).align(RectAlign::BOTTOM_END).gap(4.0).width(290.0).frame(pop_frame(t)).show(|ui| {
-                    if pop_item(ui, t, 280.0, "Ports folder or port…", "Sorted into platforms by their programs", false) { self.acts.push(Act::AddFolder); }
+                    if pop_item(ui, t, 280.0, "Ports folder or port…", "Sorted into categories by their programs", false) { self.acts.push(Act::AddFolder); }
                     if pop_item(ui, t, 280.0, "PC game…", "Any program (.exe), in PC Ports", false) { self.acts.push(Act::AddExe); }
                 });
             } else if w.icon_btn(b, Id::new(id), ic, 18.0, false, tip) {

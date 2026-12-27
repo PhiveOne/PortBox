@@ -14,13 +14,23 @@ fn group_of(g: &Game, by: &str) -> String {
         "genre" => or(&g.genre, "Other"),
         "year" => or(&g.year, "Unknown year"),
         "decade" => if g.year.len() == 4 && g.year.bytes().all(|b| b.is_ascii_digit()) { format!("{}0s", &g.year[..3]) } else { "Unknown".into() },
-        "series" => or(&g.series, "Standalone"),
         "developer" => or(&g.developer, "Unknown"),
         "letter" => sort_title(g).chars().next().map(|c| c.to_ascii_uppercase()).filter(|c| c.is_ascii_uppercase()).map_or("#".into(), |c| c.to_string()),
         "favorite" => if g.stats.favorite { "Favorites".into() } else { "Other Games".into() },
         "machine" => g.platform.clone(),
         _ => "All Games".into(),
     }
+}
+/// A tile's second line: the year, the platform where neither the tab nor the group's heading tells it, and the genre (the
+/// developer when the games are grouped by genre).
+fn tile_line<'a>(g: &'a Game, group: &str, view: &str, searching: bool) -> Vec<&'a str> {
+    let second = known(if group == "genre" { &g.developer } else { &g.genre });
+    // A PC game's platform is kept as its developer, in whatever tab it is; grouped by genre, `second` is it already.
+    let platform = if group == "machine" && !searching { "" }
+        else if g.family == "pc" { if group == "genre" { "" } else { known(&g.developer) } }
+        else if g.tab != g.family || g.platform != g.board_name || searching && g.family == "cps" || !searching && view == "cps" { g.platform.as_str() }
+        else { "" };
+    [g.year.as_str(), platform, second].into_iter().filter(|s| !s.is_empty()).collect()
 }
 fn opts(l: &[(&str, &str)]) -> Vec<(String, String)> { l.iter().map(|o| (o.0.into(), o.1.into())).collect() }
 
@@ -53,7 +63,7 @@ impl App {
         }
         let tab = |n: &str| self.lib.machines.iter().position(|m| m.name == n);
         out.sort_by_key(|(n, _)| if q.is_empty() {
-            (match n.as_str() { "Favorites" | "#" => 0, "Standalone" => 2, _ => 1 }, n.to_lowercase())
+            (match n.as_str() { "Favorites" | "#" => 0, _ => 1 }, n.to_lowercase())
         } else { (tab(n).unwrap_or(99), String::new()) });
         out
     }
@@ -168,11 +178,11 @@ impl App {
         let names = r.width() >= 1100.0;
         let cps = self.view == "cps";
         let mut so = opts(&[("title", "Title"), ("year", "Year"), ("recent", "Recently played"), ("most", "Most played")]);
-        let mut go = opts(&[("none", "None"), ("genre", "Genre"), ("year", "Year"), ("decade", "Decade"), ("series", "Series"), ("developer", "Developer"), ("letter", "A – Z"), ("favorite", "Favorites")]);
-        if cps { for o in [&mut so, &mut go] { o.push(("machine".into(), "Platform".into())); } }
-        if let Some(v) = w.select(next(138.0), Id::new("sort"), &so, &lp.sort) { np.sort = v; }
+        let go = opts(&[("none", "None"), ("genre", "Genre"), ("year", "Year"), ("decade", "Decade"), ("developer", "Developer"), ("machine", "Original Platform"), ("letter", "A – Z"), ("favorite", "Favorites")]);
+        if cps { so.push(("machine".into(), "Original Platform".into())); }
+        if let Some(v) = w.select(next(if cps { 168.0 } else { 138.0 }), Id::new("sort"), &so, &lp.sort) { np.sort = v; }
         if names { text(&w.p, next(38.0).right_center(), Align2::RIGHT_CENTER, "SORT", UI, 12.0, 1.0, t.text3, 99.0); }
-        if let Some(v) = w.select(next(112.0), Id::new("group"), &go, &lp.group) { np.group = v; self.to_top = true; }
+        if let Some(v) = w.select(next(168.0), Id::new("group"), &go, &lp.group) { np.group = v; self.to_top = true; }
         if names { text(&w.p, next(72.0).right_center(), Align2::RIGHT_CENTER, "GROUP BY", UI, 12.0, 1.0, t.text3, 99.0); }
         // Takes no room: only where the last one ended.
         let l = next(-10.0);
@@ -228,11 +238,7 @@ impl App {
         text(&p, pos2(b.left() + 12.0, s.bottom() + 11.0), Align2::LEFT_TOP, &g.title, SEMI, 13.5, 0.0, Color32::from_gray(240), b.width() - 24.0);
         let lp = self.lp();
         let searching = !self.search.trim().is_empty();
-        // A PC game's platform is kept as its developer, and the PC Ports tab does not name it, so the tile does —
-        // unless grouping by genre, where the second line is the developer (the platform) already.
-        let machine = if g.family == "pc" && lp.group != "genre" { known(&g.developer) } else if g.tab != g.family || g.platform != g.board_name || searching && g.family == "cps" || !searching && self.view == "cps" && lp.group != "machine" { g.platform.as_str() } else { "" };
-        let second = known(if lp.group == "genre" { &g.developer } else { &g.genre });
-        let meta: Vec<&str> = [g.year.as_str(), machine, second].into_iter().filter(|s| !s.is_empty()).collect();
+        let meta = tile_line(&g, &lp.group, &self.view, searching);
         text(&p, pos2(b.left() + 12.0, s.bottom() + 32.0), Align2::LEFT_TOP, &meta.join(" · "), UI, 12.0, 0.0, t.text3, b.width() - 24.0);
         let mut bx = 8.0;
         if g.running {
@@ -300,7 +306,7 @@ impl App {
         let p = ui.painter().clone();
         let at = pos2(r.center().x - 320.0, r.top() + 110.0);
         text(&p, pos2(r.center().x, at.y), Align2::CENTER_CENTER, "Welcome to PortBox", HEAD, 22.0, 0.5, Color32::WHITE, 640.0);
-        let h = para(&p, at + vec2(0.0, 28.0), "Add a folder of ports — a recompiler project, its .local\\ports, or a folder of cleaned ports — and its games are sorted into platforms by their programs (NeoGeoPort.exe, NesPort.exe, CPS2Port.exe…). A single game folder works too. You can also drop folders on this window.", 14.0, t.text2, t.text, 640.0);
+        let h = para(&p, at + vec2(0.0, 28.0), "Add a folder of ports — a recompiler project, its .local\\ports, or a folder of cleaned ports — and its games are sorted into categories by their programs (NeoGeoPort.exe, NesPort.exe, CPS2Port.exe…). A single game folder works too. You can also drop folders on this window.", 14.0, t.text2, t.text, 640.0);
         let y = at.y + 28.0 + h + 18.0;
         let (a, w) = W::new(ui, t).btn(pos2(at.x + 80.0, y), 36.0, Id::new("w-add"), None, "Add ports or a game…", 1);
         let (b, _) = W::new(ui, t).btn(pos2(at.x + 92.0 + w, y), 36.0, Id::new("w-pc"), None, "Add a PC game…", 0);
@@ -315,11 +321,32 @@ impl App {
         let at = pos2(r.center().x - 320.0, r.top() + 110.0);
         text(&p, pos2(r.center().x, at.y), Align2::CENTER_CENTER, "The library cannot be read", HEAD, 22.0, 0.5, Color32::WHITE, 640.0);
         let why = self.problem.clone().unwrap_or_default();
-        let h = para(&p, at + vec2(0.0, 28.0), &format!("{why}\n\nNothing is lost: your ports folders, games and tabs are still in the file. Mend it at the place named above, then try again. Or bring back an earlier copy with Settings › PortBox › Import."), 14.0, t.text2, t.text, 640.0);
+        let h = para(&p, at + vec2(0.0, 28.0), &format!("{why}\n\nNothing is lost: your ports folders, games and categories are still in the file. Mend it at the place named above, then try again. Or bring back an earlier copy with Settings › PortBox › Import."), 14.0, t.text2, t.text, 640.0);
         let y = at.y + 28.0 + h + 18.0;
         let (a, w) = W::new(ui, t).btn(pos2(at.x + 120.0, y), 36.0, Id::new("u-open"), None, "Open data folder", 1);
         let (b, _) = W::new(ui, t).btn(pos2(at.x + 132.0 + w, y), 36.0, Id::new("u-again"), None, "Try again", 0);
         if a.clicked() { self.acts.push(Act::OpenData); }
         if b.clicked() { self.acts.push(Act::Rescan); }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A PC game moved to Coin Op read "PC · Arcade" there, and its "PC" could not be changed.
+    #[test]
+    fn a_moved_pc_game_names_its_platform_once() {
+        let mut g = Game { family: "pc".into(), tab: "coinop".into(), board_name: "PC".into(), platform: "Arcade".into(), developer: "Arcade".into(), genre: "Action".into(), ..Default::default() };
+        assert_eq!(tile_line(&g, "genre", "coinop", false), ["Arcade"]);
+        assert_eq!(tile_line(&g, "none", "coinop", false), ["Arcade", "Action"]);
+        g.tab = "pc".into();
+        assert_eq!(tile_line(&g, "genre", "pc", false), ["Arcade"]);
+        g.tab = "coinop".into();
+        assert_eq!(tile_line(&g, "machine", "coinop", false), ["Action"]);
+        assert_eq!(group_of(&g, "machine"), "Arcade");
+        // A moved port still names its platform beside its developer.
+        let port = Game { family: "ajax".into(), tab: "coinop".into(), board_name: "Konami".into(), platform: "Konami".into(), developer: "Konami Ind.".into(), ..Default::default() };
+        assert_eq!(tile_line(&port, "genre", "coinop", false), ["Konami", "Konami Ind."]);
     }
 }

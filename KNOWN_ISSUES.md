@@ -47,7 +47,41 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Found:** `App::global` is read at start and after an import only, and saved whole. Refresh does not read it again.
 - **Next:** read it again on Refresh, or when the file's time has changed since it was last read or written.
 
-### 5. Small ones
+### 5. A PC game moved to another tab showed a "PC" that could not be changed: fixed, to be confirmed
+
+- **Symptom:** a game moved from PC Ports to Coin Op read "PC · Arcade" on its tile. Changing its Platform changed only "Arcade".
+- **Reproduce:** move a PC game to a tab grouped by genre (what a new tab starts with).
+- **Found:** a PC game's Platform field is kept as `developer`; `Game::platform` was always "PC". Grouped by genre, `library.rs` took
+  the moved game for a port and put `platform` before the developer. The game's panel showed both too, as "Platform" and
+  "Original platform".
+- **Fixed 26 Dec 2026:** `make_pc_game` gives `platform` the Platform field ("PC" only when it is empty), the tile's line
+  (`tile_line`) names it once in every tab, and the panel has one "Original Platform".
+- **Checked:** the tests `moved_pc_game_keeps_its_platform` and `a_moved_pc_game_names_its_platform_once`; not seen in the window.
+- **Next:** move to Resolved once seen in the running program.
+
+### 6. A Platform typed in the pencil edit did not move the games: fixed, to be confirmed
+
+- **Symptom:** games picked with the pencil in Coin Op, "PC Ports" typed as their Platform: they stayed in Coin Op, labelled "PC Ports".
+- **Found:** `edit_info` only changed the platform's name; only a game's *Platform...* button (`set_platform`) moved it.
+- **First try, not enough:** only an existing tab's name moved the games; "Coin Op", which had just emptied and gone, was taken as a label.
+- **Fixed 26 Dec 2026:** the form's *Platform* is the tab the games are in, filled with its name: another name moves them there (`edit_info`'s
+  `tab`), making the tab if there is none; empty puts them back under their own platform's; Undo moves them back. What tiles say is a
+  field of its own, also in a PC game's panel. The two are named *Category* and *Original Platform* since.
+  *Category* also has a list of the library's categories (`W::combo`), kept over the form when opened again (`move_to_top`).
+- **Checked:** the test `a_typed_platform_moves_the_games`, and in the window: three games to a new tab, then to "Coin Op", with no such tab before.
+- **Next:** move to Resolved once seen in the running program.
+
+### 7. The library stopped answering the mouse once: seen once, not reproduced
+
+- **Symptom:** tiles and the buttons beside the search did nothing, not even light up under the mouse; the tabs along the top and
+  Settings still opened. A restart of PortBox cured it.
+- **Seen:** 26 Dec 2026, by scripted clicks: *Group by* clicked, then two ST-V games started within a second of each other, both
+  then closed through their windows. The window had also been made wider about then.
+- **Ruled out:** one game (Ajax) started and closed the same way leaves the library working. PortBox was not hung.
+- **Next:** try two games started at once, and a game started while the *Group by* list is open. Look for something left lying over the
+  library (an `Area`, or a list egui still counts as open).
+
+### 8. Small ones
 
 - **An empty section stays in settings.ini.** When a launch adds a section the port did not have (`[controller.states]`),
   its keys are taken out again at exit but the `[section]` line stays. Harmless. `IniDoc::remove` could drop a section it

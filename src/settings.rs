@@ -147,7 +147,7 @@ impl App {
         let mut items: Vec<(String, String, usize)> = tab.2.iter().map(|c| (format!("card-{}-{}", tab.0, c.id), c.title.clone(), count(&self.global, c))).collect();
         if tab.0 == "all" { items.insert(0, ("card-intro".into(), "How settings apply".into(), 0)); }
         if tab.0 == "portbox" {
-            for (i, n) in [("card-launcher-folders", "Ports & Games"), ("card-launcher-tabs", "Platform Tabs"), ("card-appearance", "Appearance"), ("card-data", "Import / Export")] { items.push((i.into(), n.into(), 0)); }
+            for (i, n) in [("card-launcher-folders", "Ports & Games"), ("card-launcher-tabs", "Categories"), ("card-appearance", "Appearance"), ("card-data", "Import / Export")] { items.push((i.into(), n.into(), 0)); }
         }
         if a > 0.6 {
             text(&w.p, pos2(nav.left() + 24.0, r.top() + 38.0), Align2::LEFT_CENTER, &tab.1.to_uppercase(), HEAD, 12.0, 2.0, t.text3, 170.0);
@@ -217,8 +217,8 @@ impl App {
                     let total: usize = secs.iter().flat_map(|s| &s.2).map(|c| count(&self.global, c)).sum();
                     let head: &[(&str, u8)] = if total > 0 { &[("Use game settings for all", 0)] } else { &[] };
                     let hit = self.fold_card(ui, "card-intro", "How settings apply", head, |_, ui| {
-                        let n = match total { 0 => "Nothing is set globally yet: each game uses its own settings.".to_string(), 1 => "**1** setting is set globally now, on all tabs.".into(), n => format!("**{n}** settings are set globally now, on all tabs.") };
-                        note(ui, &format!("A setting chosen here is used by **every game**, over the game's own. **Global** settings reach every platform's ports (PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); a platform's tab overrides the Global ones for its ports: controls plus the same Display, Audio, Hotkeys & States, Rewind and In-Game Menu & Cheats. A setting left on **Game setting** lets each game use its own (the one in its ESC menu, or in its gear panel in the library).\n{n}"), t);
+                        let n = match total { 0 => "Nothing is set globally yet: each game uses its own settings.".to_string(), 1 => "**1** setting is set globally now, in all categories.".into(), n => format!("**{n}** settings are set globally now, in all categories.") };
+                        note(ui, &format!("A setting chosen here is used by **every game**, over the game's own. **Global** settings reach every category's ports (PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); a category's own override the Global ones for its ports: controls plus the same Display, Audio, Hotkeys & States, Rewind and In-Game Menu & Cheats. A setting left on **Game setting** lets each game use its own (the one in its ESC menu, or in its gear panel in the library).\n{n}"), t);
                     });
                     if hit.is_some() { self.acts.push(Act::AskClear); }
                 }
@@ -323,7 +323,7 @@ impl App {
     fn portbox_cards(&mut self, ui: &mut Ui) {
         let t = self.t;
         let hit = self.fold_card(ui, "card-launcher-folders", "Ports & Games", &[("Add ports…", 1), ("Add PC game…", 0)], |a, ui| {
-            note(ui, "Ports folders are searched for ports, and each port goes to its platform's tab by its program (NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS). A recompiler project, its .local\\ports, a folder of ports cleaned by Clean-Ports.ps1, or a folder of platform folders all work. A game folder is added on its own. Dropping folders on the window adds them too.", t);
+            note(ui, "Ports folders are searched for ports, and each port goes to its category by its program (NeoGeoPort.exe → Neo Geo, NesPort.exe → Nintendo NES, CPS1/CPS2/Cps3Port.exe → Capcom CPS). A recompiler project, its .local\\ports, a folder of ports cleaned by Clean-Ports.ps1, or a folder of such folders all work. A game folder is added on its own. Dropping folders on the window adds them too.", t);
             let mut acts = Vec::new();
             let fam = |id: &str| a.lib.games.iter().find(|g| g.family == id).map_or(id.to_string(), |g| g.family_name.clone());
             heading(ui, "Ports folders", t);
@@ -356,14 +356,14 @@ impl App {
                 none = false;
                 if list_row(ui, t, ("pc", &g.id), &g.title, &g.program, false, &[], &[(CLOSE, "Remove from PortBox (the program stays)")], None).is_some() { acts.push(Act::RemovePc(g.id.clone())); }
             }
-            if none { empty(ui, "None. Add any game's program (.exe): it goes to the PC Ports tab.", t); }
+            if none { empty(ui, "None. Add any game's program (.exe): it goes to the PC Ports category.", t); }
             heading(ui, "Data", t);
             if list_row(ui, t, ("data", 0), &a.lib.data_dir, "global.ini, favorites and play times, title screens you chose", false, &[], &[], Some("Open")).is_some() { acts.push(Act::OpenData); }
             a.acts.append(&mut acts);
         });
         match hit { Some(0) => self.acts.push(Act::AddFolder), Some(_) => self.acts.push(Act::AddExe), None => {} }
-        self.fold_card(ui, "card-launcher-tabs", "Platform Tabs", &[], |a, ui| {
-            note(ui, "The order of the platforms along the top (and of their tabs here): drag a tab along the top, or use the arrows. A tab switched off is hidden. It is saved as tab_order in data\\portbox.json. Settings stays last.", t);
+        self.fold_card(ui, "card-launcher-tabs", "Categories", &[], |a, ui| {
+            note(ui, "The order of the categories along the top (and here): drag one along the top, or use the arrows. A category switched off is hidden. It is saved as tab_order in data\\portbox.json. Settings stays last.", t);
             let n = a.lib.machines.len();
             let mut swap = None;
             let mut hid = false;
@@ -421,7 +421,7 @@ impl App {
             play_opacity_row(a, ui, t);
         });
         let hit = self.fold_card(ui, "card-data", "Import / Export", &[("Export…", 1), ("Import…", 0)], |a, ui| {
-            note(ui, "One **.zip** holds all of PortBox's data: its ports folders and games (portbox.json: PC games, removed games, tab order, theme, play button and picture settings), favorites and play times (library.json), Settings (global.ini), the title screens you chose, and the library's view choices (grouping, sorting, tile size). **Import** replaces all of it; what was there is first kept in **data\\backups\\**. Folders are kept as paths, so an export moved to another PC finds its ports only where they are at the same places.", t);
+            note(ui, "One **.zip** holds all of PortBox's data: its ports folders and games (portbox.json: PC games, removed games, category order, theme, play button and picture settings), favorites and play times (library.json), Settings (global.ini), the title screens you chose, and the library's view choices (grouping, sorting, tile size). **Import** replaces all of it; what was there is first kept in **data\\backups\\**. Folders are kept as paths, so an export moved to another PC finds its ports only where they are at the same places.", t);
             heading(ui, "Daily copies", t);
             empty(ui, "Made the first time PortBox reads its library each day; the last ten days are kept. Without title screens.", t);
             let mut back = None;
@@ -488,9 +488,9 @@ impl App {
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
             ui.horizontal_wrapped(|ui| {
-                let tab = if g.tab != g.family { g.tab_name.as_str() } else { "" };
-                let dev = if g.family == "pc" { "Original platform" } else { "Developer" };
-                for (k, v) in [("Platform", g.platform.as_str()), ("Shown in", tab), ("Year", &g.year), (dev, known(&g.developer)), ("Genre", known(&g.genre)), ("Series", &g.series), ("Set", &g.set)] {
+                // A PC game has one platform, the one its form edits; it has no developer beside it.
+                let dev = if g.family == "pc" { "" } else { known(&g.developer) };
+                for (k, v) in [("Category", g.tab_name.as_str()), ("Original Platform", g.platform.as_str()), ("Year", &g.year), ("Developer", dev), ("Genre", known(&g.genre)), ("Set", &g.set)] {
                     if v.is_empty() { continue }
                     let mut job = text::LayoutJob::simple_singleline(format!("{k} "), font(UI, 12.0), t.text2);
                     job.append(v, 0.0, TextFormat::simple(font(SEMI, 12.0), Color32::from_gray(221)));
@@ -508,7 +508,7 @@ impl App {
         let pc = g.family == "pc";
         let mut btns: Vec<(&str, Option<&'static str>, &str, u8)> = vec![if g.running { ("close", None, "Close game…", 2) } else { ("play", Some(PLAY), "Play", 1) }, ("fav", star, fav, 0), ("folder", None, "Open folder", 0)];
         if g.has_log { btns.push(("log", None, "Open log", 0)); }
-        btns.extend([("image", None, "Title screen…", 0), ("platform", None, "Platform…", 0)]);
+        btns.extend([("image", None, "Title screen…", 0), ("platform", None, "Category…", 0)]);
         btns.push(if pc { ("several", None, "Edit several…", 0) } else { ("edit", None, "Edit details…", 0) });
         btns.push(("remove", None, "Remove from PortBox", 2));
         let start = ui.cursor().min;
@@ -580,7 +580,7 @@ impl App {
             ui.add_space(4.0);
             for (i, r) in cat.rows.iter().enumerate() {
                 let gl = &self.global;
-                let over = get(gl, &scoped(&g.family, &r.s), &r.k).map(|v| (v, "Platform")).or_else(|| get(gl, &scoped(&cat.scope, &r.s), &r.k).map(|v| (v, "Global")));
+                let over = get(gl, &scoped(&g.family, &r.s), &r.k).map(|v| (v, "Category")).or_else(|| get(gl, &scoped(&cat.scope, &r.s), &r.k).map(|v| (v, "Global")));
                 let cell = Cell { own: get(&self.drawer_cfg, &r.s, &r.k), over, global: false };
                 if let Some(c) = self.setting_row(ui, r, cell, Id::new(("own", &g.id, &r.s, &r.k)), Some(&names), i == 0) { change = Some((c, r.clone())); }
             }
@@ -594,7 +594,7 @@ impl App {
         let mut entered = false;
         card(ui, t, |ui| {
             ui.add_space(4.0);
-            for (i, (l, h)) in [("Title", "Empty: the program's folder name"), ("Year", ""), ("Platform", ""), ("Genre", "Groups it under Genre"), ("Series", ""), ("Launch options", "As typed, e.g. -windowed")].into_iter().enumerate() {
+            for (i, (l, h)) in [("Title", "Empty: the program's folder name"), ("Year", ""), ("Original Platform", ""), ("Genre", "Groups it under Genre"), ("Launch options", "As typed, e.g. -windowed")].into_iter().enumerate() {
                 let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), if h.is_empty() { 52.0 } else { 58.0 }), Sense::hover());
                 if i > 0 { ui.painter().hline(b.x_range().shrink(1.0), b.top(), Stroke::new(1.0, t.raise1)); }
                 let dy = if h.is_empty() { 0.0 } else { 9.0 };
@@ -610,7 +610,7 @@ impl App {
             text(ui.painter(), b.left_center() + vec2(22.0, 10.0), Align2::LEFT_CENTER, &g.program, UI, 12.0, 0.0, t.text3, b.width() - 44.0);
             let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 56.0), Sense::hover());
             let mut w = W::new(ui, t);
-            let (c1, x) = w.btn(b.min + vec2(22.0, 8.0), 36.0, Id::new("detect"), None, "Detect platform", 0);
+            let (c1, x) = w.btn(b.min + vec2(22.0, 8.0), 36.0, Id::new("detect"), None, "Detect original platform", 0);
             let c1 = c1.on_hover_text("Guess it from what lies beside the program: a ROM or disc image, or a console's unpacked folders");
             let (c2, _) = w.btn(b.min + vec2(32.0 + x, 8.0), 36.0, Id::new("save"), None, "Save", 1);
             if c1.clicked() { self.acts.push(Act::Detect(g.id.clone())); }
@@ -709,7 +709,7 @@ fn list_row(ui: &mut Ui, t: Theme, id: impl std::hash::Hash + std::fmt::Debug, n
 }
 
 impl App {
-    /// A game's Platform… button: show it under another tab (another platform's, PC Ports, or a new one), or back under
+    /// A game's Category… button: show it under another tab (another platform's, PC Ports, or a new one), or back under
     /// its own platform's. Only the tab changes; its settings stay its platform's.
     fn platform_menu(&mut self, q: &Response, g: &crate::core::Game) {
         let t = self.t;
@@ -720,14 +720,14 @@ impl App {
             let (b, _) = ui.allocate_exact_size(vec2(250.0, 26.0), Sense::hover());
             text(ui.painter(), b.left_center() + vec2(9.0, 0.0), Align2::LEFT_CENTER, &format!("Show {} in", g.title).to_uppercase(), UI, 11.5, 0.5, t.text3, 236.0);
             let mut to = None;
-            if g.tab != g.family && pop_item(ui, t, 250.0, &format!("Back to {}", g.family_name), "Its own platform's tab", false) { to = Some((g.family.clone(), None)); }
+            if g.tab != g.family && pop_item(ui, t, 250.0, &format!("Back to {}", g.family_name), "Its own category", false) { to = Some((g.family.clone(), None)); }
             for (id, name) in tabs { if pop_item(ui, t, 250.0, &name, "", false) { to = Some((id, None)); } }
             if let Some(s) = &mut self.new_tab {
                 let (b, _) = ui.allocate_exact_size(vec2(250.0, 42.0), Sense::hover());
                 let id = Id::new("new-tab");
-                let e = W::new(ui, t).field(b.shrink(4.0), id, s, "Platform name", t.field);
+                let e = W::new(ui, t).field(b.shrink(4.0), id, s, "Category name", t.field);
                 if e.lost_focus() && ui.input(|i| i.key_pressed(Key::Enter)) && !s.trim().is_empty() { to = Some((String::new(), Some(s.trim().to_string()))); }
-            } else if pop_item(ui, t, 250.0, "New platform…", "A new tab, named by you", false) {
+            } else if pop_item(ui, t, 250.0, "New category…", "Named by you", false) {
                 self.new_tab = Some(String::new());
                 ui.memory_mut(|m| m.request_focus(Id::new("new-tab")));
             }
