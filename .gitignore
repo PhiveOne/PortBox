@@ -5,3 +5,4 @@ data/
 /PortBox.exe
 # generated schema files (stray Tauri output; nothing in this repo reads them)
 /gen/
+BACKUP_PROJECT.bat
