@@ -50,7 +50,7 @@ pub const PCE_MARKER: &str = "pce-dragdrop-port.json";
 pub fn shared_keys(family: &str) -> Option<&'static [(&'static str, &'static str)]> {
     match family {
         "pce" => Some(&[
-            ("video", "fullscreen"), ("video", "window_scale"), ("video", "linear_filter"), ("video", "pacing_mode"),
+            ("video", "fullscreen"), ("video", "window_scale"), ("video", "pacing_mode"),
             ("video", "perf_overlay"), ("video", "perf_overlay_position"), ("audio", "enabled"), ("audio", "volume"),
             ("menu", "opacity"), ("menu", "mouse_hide"),
             // [controller.states], as every other runner has it (pause and overlay: the PC Engine's own two hotkeys)

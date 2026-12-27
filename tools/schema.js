@@ -158,7 +158,7 @@ const PCE_PAD_OPTS = [['none', 'None']].concat(PAD_BUTTONS);
 MACHINES.pce = {
   buttons: [], rapid: [], players: 5, keys: [], pad: [],
   // The Global settings that mean the same in its ports (src/machines.rs shared_keys has the same list).
-  shared: ['video.fullscreen', 'video.window_scale', 'video.linear_filter', 'video.pacing_mode', 'video.perf_overlay',
+  shared: ['video.fullscreen', 'video.window_scale', 'video.pacing_mode', 'video.perf_overlay',
     'video.perf_overlay_position', 'audio.enabled', 'audio.volume', 'menu.opacity', 'menu.mouse_hide',
     // [controller.states], as every other runner has it; pause and overlay are its own two hotkeys (moreRows).
     ...['enabled', 'activation', 'load_hold', 'menu_key', 'menu', 'save_key', 'save', 'load_key', 'load', 'states_key', 'states',
@@ -244,7 +244,6 @@ const COMMON = [
     { s: 'video', k: 'window_scale', label: 'Window scale', type: 'range', min: 1, max: 8, step: 1, unit: '×', def: '3' },
     { s: 'video', k: 'aspect', label: 'Aspect ratio', type: 'select', def: '0', opts: [['0', 'Television 4:3'], ['1', 'Square pixels']] },
     { s: 'video', k: 'integer_scale', label: 'Integer scaling', ...onOff, def: '0' },
-    { s: 'video', k: 'linear_filter', label: 'Smooth (bilinear) filter', ...onOff, def: '0' },
     { s: 'video', k: 'pacing_mode', label: 'Frame pacing', type: 'select', def: 'vrr',
       opts: [['vrr', 'VRR (G-Sync / FreeSync)'], ['vsync', 'VSync (locked to display)'], ['timer', 'Timer (no vsync)']] },
     { s: 'video', k: 'perf_overlay', label: 'Performance overlay (F10)', ...onOff, def: '0' },
