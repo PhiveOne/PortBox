@@ -165,3 +165,10 @@ even where the ports have no pictures of their own.
   favorites, play count, last played, play time; `data\ui-prefs.json` — each tab's grouping and sorting, tile size;
   `data\titlescreens\` — the common folder for [title screens](#title-screens).
 - `<port>\launcher-last-run.log` — the port's console output from its last launch.
+
+## License
+
+PortBox is free software under the GNU General Public License, version 3 or (at your option) any later version: see
+[LICENSE](LICENSE). Its toolbar icons (Google's Material Icons, Apache 2.0) and the libraries built into `PortBox.exe` keep
+their own licenses: see [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md). Games, ports and title screens are not part of
+PortBox and are not covered by its license; the game pictures in the screenshot belong to their owners.

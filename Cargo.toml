@@ -3,6 +3,7 @@ name = "portbox"
 version = "0.3.0"
 edition = "2021"
 description = "PortBox: one library for the recompiler projects' ports (egui)"
+license = "GPL-3.0-or-later"
 publish = false
 
 [[bin]]
