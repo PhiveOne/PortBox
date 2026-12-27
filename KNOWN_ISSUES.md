@@ -118,5 +118,7 @@ to Resolved, or open an entry, once tried.
 
 ## Resolved
 
+- **Text could not be copied out of the text boxes** to other programs. eframe was built without its `clipboard` feature, so egui kept
+  a clipboard of its own. Fixed 27 Dec 2026: the feature is on in `Cargo.toml`. Confirmed by the user in the running program.
 - **Backup folders and export names were dated in UTC**, a day ahead in the evening (inherited). Fixed 21 Dec 2026: `today` in
   `core.rs` asks Windows for the local date. Not yet confirmed in the running program.
