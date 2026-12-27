@@ -59,7 +59,7 @@ import here.
 - **Removing a game:** its ⚙ panel › *Remove from PortBox* takes it out of the library and deletes nothing. A port of a
   ports folder is then listed in Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
-  back the removed games in it.
+  back the removed games in it. Several at once: pick them with the pencil, then *Remove from PortBox* in the bar below.
 - **Moving a game to another category:** its ⚙ panel › *Category…* shows it under another one, PC Ports, or a
   new one you name (*New category…*); *Back to <category>* undoes it. Several at once: pick them with the pencil, *Edit…*, and choose the
   *Category* from its list, or type a new one (*Original Platform* is only what their tiles say). The game keeps its platform's settings, global
@@ -83,8 +83,8 @@ tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
 - **Unplayed** (beside the search) shows only games never started from PortBox. **Pick one for me** (the dice) opens the panel of
   a random game among those shown, never-played ones first.
 - **Editing details:** a port's panel has *Edit details...* for its title, year, category, original platform, developer and genre; a PC
-  game's panel has the same fields. For several games at once, the pencil beside the search (or Ctrl+click), pick tiles (Ctrl+A for
-  all), then *Edit...*; only the fields you change are changed, and *Undo* puts them back. A port's changes are kept as
+  game's panel has the same fields. For several games at once, the pencil beside the search (or Ctrl+click), pick tiles (*Select all* or Ctrl+A for
+  all shown), then *Edit...*; only the fields you change are changed, and *Undo* puts them back. A port's changes are kept as
   `port_details` in `data\portbox.json`: an emptied field, or *Use PortBox's own*, brings back what PortBox knows by itself. The
   *Original Platform* is only a name; *Category* moves the game to another tab, and neither changes its settings or its files.
 - **Close game...** in a running game's panel asks it to quit, and ends it after five seconds if it has not. **Open log** shows

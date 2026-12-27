@@ -1068,19 +1068,36 @@ pub fn remove_pc_game(state: &AppState, id: String) -> Result<(), String> {
 /// Take a game out of PortBox; no file is touched. A PC game or a game added on its own is forgotten; a port found in a
 /// ports folder is listed in removed_games, so the scan passes it by (Global Settings › Ports & Games can bring it back).
 pub fn remove_game(state: &AppState, id: String) -> Result<(), String> {
-    if state.running.lock().unwrap().contains(&id) {
-        return Err("The game is running: remove it after it quits.".into());
+    state.game(&id)?;
+    match remove_games(state, &HashSet::from([id]))? {
+        (0, _) => Err("The game is running: remove it after it quits.".into()),
+        _ => Ok(()),
     }
-    let g = state.game(&id)?;
+}
+
+/// remove_game for several at once, saved in one go. A running game stays. Returns how many were removed, and how many stayed.
+pub fn remove_games(state: &AppState, ids: &HashSet<String>) -> Result<(usize, usize), String> {
     let mut cfg = state.config()?;
-    if g.family == "pc" {
-        cfg.pc_games.retain(|p| format!("pc/{}", pc_key(&p.exe)) != id);
-    } else if g.added {
-        cfg.games.retain(|p| !p.eq_ignore_ascii_case(&g.dir));
-    } else if !cfg.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&g.dir)) {
-        cfg.removed_games.push(g.dir.clone());
+    let (mut gone, mut stayed) = (0, 0);
+    for id in ids {
+        if state.running.lock().unwrap().contains(id) {
+            stayed += 1;
+            continue;
+        }
+        let Ok(g) = state.game(id) else { continue };
+        if g.family == "pc" {
+            cfg.pc_games.retain(|p| format!("pc/{}", pc_key(&p.exe)) != *id);
+        } else if g.added {
+            cfg.games.retain(|p| !p.eq_ignore_ascii_case(&g.dir));
+        } else if !cfg.removed_games.iter().any(|r| r.eq_ignore_ascii_case(&g.dir)) {
+            cfg.removed_games.push(g.dir.clone());
+        }
+        gone += 1;
     }
-    state.save_config(&cfg)
+    if gone > 0 {
+        state.save_config(&cfg)?;
+    }
+    Ok((gone, stayed))
 }
 
 /// Show a game under another tab (`tab`: a tab's id, or its own machine's to put it back). `name` names a new tab
@@ -1754,6 +1771,36 @@ mod tests {
         assert!(shown().iter().all(|g| g.1 == "Coin Op" && g.2 == "Williams"));
         go("").unwrap();
         assert!(shown().iter().map(|g| &g.1).eq(own.iter().map(|g| &g.1)));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// Several games picked and removed: each kind goes its own way, a running one stays, and no file is touched.
+    #[test]
+    fn remove_several_games() {
+        let s = test_state("remove-several");
+        let port = |at: &str| {
+            let dir = s.data.join(at);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("BlktigerPort.exe"), b"").unwrap();
+            dir
+        };
+        let (found, added) = (port("ports/Black Tiger"), port("own/Black Tiger Too"));
+        let pc = |n: &str| PcGame { exe: format!("X:\\{n}\\{n}.exe"), title: n.into(), ..Default::default() };
+        s.save_config(&Config { pc_games: vec![pc("a"), pc("b"), pc("c")], games: vec![added.to_string_lossy().into_owned()],
+            ports_dirs: vec![s.data.join("ports").to_string_lossy().into_owned()], ..Default::default() }).unwrap();
+        let games = library(&s).unwrap().games;
+        assert_eq!(games.len(), 5);
+        let id = |t: &str| games.iter().find(|g| g.title == t).unwrap().id.clone();
+        s.running.lock().unwrap().insert(id("b"));
+        let ids: HashSet<String> = games.iter().map(|g| g.id.clone()).filter(|i| *i != id("c")).collect();
+        assert_eq!(remove_games(&s, &ids).unwrap(), (3, 1));
+        let mut left: Vec<_> = library(&s).unwrap().games.into_iter().map(|g| g.title).collect();
+        left.sort();
+        assert_eq!(left, ["b", "c"]);
+        let cfg = s.config().unwrap();
+        assert!(cfg.games.is_empty() && cfg.removed_games.len() == 1);
+        assert!(found.join("BlktigerPort.exe").exists() && added.join("BlktigerPort.exe").exists());
+        assert!(remove_game(&s, id("b")).is_err() && remove_game(&s, id("c")).is_ok());
         let _ = fs::remove_dir_all(&s.data);
     }
 

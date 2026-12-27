@@ -41,7 +41,7 @@ pub enum Act {
     View(String), Play(usize), Fav(usize), Drawer(usize), CloseDrawer, Rescan,
     AddFolder, AddExe, OpenData, OpenPath(String), OpenGame(usize),
     PickImage(usize), Move { id: String, tab: String, name: Option<String> },
-    AskRemove(usize), Remove(String, String), RemovePath(String), RemovePc(String), Restore(String),
+    AskRemove(usize), Remove(String, String), AskRemovePicked, RemovePicked(HashSet<String>), RemovePath(String), RemovePc(String), Restore(String),
     SaveTabs, Theme(String), PlayOpacity(u8), Export, AskImport, Import, AskClear, Clear, SavePc(usize), Detect(String),
     PickOne, AskClose(usize), CloseGame(String, String), OpenLog(String), AskBack(String), GoBack(String),
     /// Undo: put these settings back where nothing has been set since; put games' details back.
@@ -421,6 +421,30 @@ impl App {
                 self.drawer_open = false;
                 self.job(move |d| if d.ok(crate::core::remove_game(&d.state, id)).is_some() { d.scan(); d.say(format!("Removed {title} from PortBox. Nothing was deleted.")); });
             }
+            Act::AskRemovePicked => {
+                let Some(p) = &self.picked else { return };
+                let gs: Vec<usize> = (0..self.lib.games.len()).filter(|i| p.contains(&self.lib.games[*i].id)).collect();
+                match gs[..] {
+                    [] => {}
+                    // One game is asked about by its name, as its panel does.
+                    [i] => self.acts.push(Act::AskRemove(i)),
+                    _ => {
+                        let found = gs.iter().any(|i| { let g = &self.lib.games[*i]; g.family != "pc" && !g.added });
+                        let back = if found { " Settings › Ports & Games can bring back those found in a ports folder." } else { "" };
+                        self.confirm = Some(Confirm { title: format!("Remove {} games from PortBox?", gs.len()),
+                            text: format!("Their folders, programs and files stay where they are.{back} Nothing is deleted."), yes: "Remove", act: Act::RemovePicked(p.clone()) });
+                    }
+                }
+            }
+            Act::RemovePicked(ids) => {
+                self.picked = None;
+                self.job(move |d| if let Some((gone, stayed)) = d.ok(crate::core::remove_games(&d.state, &ids)) {
+                    d.scan();
+                    let n = |n: usize| format!("{n} game{}", if n == 1 { "" } else { "s" });
+                    let kept = if stayed == 0 { String::new() } else { format!(" {} still running stayed.", n(stayed)) };
+                    d.say(format!("Removed {} from PortBox. Nothing was deleted.{kept}", n(gone)));
+                });
+            }
             Act::RemovePath(p) => self.job(move |d| if d.ok(crate::core::remove_path(&d.state, p)).is_some() { d.scan(); d.say("Removed from PortBox. Nothing was deleted."); }),
             Act::RemovePc(id) => self.job(move |d| if d.ok(crate::core::remove_pc_game(&d.state, id)).is_some() { d.scan(); d.say("Removed from PortBox. Nothing was deleted."); }),
             Act::Restore(dir) => self.job(move |d| if d.ok(crate::core::restore_game(&d.state, dir)).is_some() { d.scan(); d.say("Back in PortBox."); }),
@@ -788,7 +812,7 @@ impl App {
                 p.rect(b, 8, t.panel, Stroke::new(1.0, t.raise3b), StrokeKind::Inside);
                 text(&p, b.min + vec2(24.0, 34.0), Align2::LEFT_CENTER, &c.title, HEAD, 18.0, 0.3, t.text, 452.0);
                 para(&p, b.min + vec2(24.0, 56.0), &c.text, 14.0, t.text2, t.text, 452.0);
-                let danger = matches!(c.act, Act::Remove(..) | Act::Clear | Act::CloseGame(..));
+                let danger = matches!(c.act, Act::Remove(..) | Act::RemovePicked(..) | Act::Clear | Act::CloseGame(..));
                 let (yes, w) = W::new(ui, t).btn(pos2(b.left() + 24.0, b.bottom() - 58.0), 36.0, layer.id.with("yes"), None, c.yes, if danger { 2 } else { 1 });
                 let (no, _) = W::new(ui, t).btn(pos2(b.left() + 34.0 + w, b.bottom() - 58.0), 36.0, layer.id.with("no"), None, "Cancel", 0);
                 if yes.clicked() { pick = Some(true) } else if no.clicked() || veil.clicked() && !q.contains_pointer() { pick = Some(false) }
