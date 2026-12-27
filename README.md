@@ -67,10 +67,7 @@ import here.
   named as it is, holding the settings of every platform shown there (a port moved to PC Ports has its settings on the
   PC Ports tab; several platforms in one category each have their own cards). Kept as `platform_moves` (game id → tab) and `platform_names` in
   `data\portbox.json`.
-- **Title screens:** `data\titlescreens\<platform>\<Title>.png` (set from a game's panel: *Title screen…*), else
-  any picture in the game's own `.titlescreen\` folder (the newest if there are several; for a PC game, in its
-  program's folder or the two above it), else `.titlescreen\<Title>.png` beside the game's folder, else `titlescreen.png`
-  in it.
+- **Title screens** can all be kept in one common folder, or beside the games: see [Title screens](#title-screens).
 - **Metadata** (`meta/meta.json`): set, year and maker of every Neo Geo and CPS-1/2/3 set from MAME's dat, genre and series
   from the tables in `tools/make_meta.py`; NES games listed there. Matched by folder name.
 
@@ -94,6 +91,37 @@ tab. Controller: d-pad, A plays, Y details, X favorite, LB/RB tabs.
   a port's last console output.
 - PortBox opens one window: starting it again brings the open one to the front.
 
+## Title screens
+
+**All title screens can be read from one common folder**, `data\titlescreens\` beside `PortBox.exe`. Put the pictures there, then
+press Refresh (↻):
+
+```
+data\titlescreens\<platform>\<game folder>.png
+
+data\titlescreens\cps\1941 - Counter Attack (World 900227).png
+```
+
+- **`<platform>`** is PortBox's short name, not the category's: `neogeo`, `nes`, `snes`, `cps` (CPS-1, CPS-2 and CPS-3), `genesis`,
+  `pce`, `toaplan`, `ajax`, `stv` or `typex`. For another `<Name>Port.exe` it is the name in small letters, without spaces or
+  signs. Moving a game to another category, or changing its Original Platform, does not change it.
+- **`<game folder>`** is the name of the game's own folder, not the title on its tile.
+- Pictures may be `.png`, `.jpg`, `.jpeg` or `.webp`.
+- *Title screen…* in a game's panel copies the picture you choose here, in place of the one it had.
+- **PC games** go by a code here (`data\titlescreens\pc\`), so set theirs with *Title screen…*, or use their own `.titlescreen\` folder.
+
+An export takes them all along, wherever they are kept: see [Import / Export](#import--export).
+
+PortBox takes the first picture it finds:
+
+1. The common folder above.
+2. Any picture in the game's own `.titlescreen\` folder, the newest if there are several. For a PC game, that is in its program's
+   folder or one of the two above it.
+3. `.titlescreen\<game folder>.png` beside the game's folder: one folder for all the games of a ports folder.
+4. `titlescreen.png` or `title.png` in the game's folder.
+
+A PC game has only the first two.
+
 ## Settings
 
 A setting set here **wins over every game's own**; one left on *Game setting* lets each game use its own. *Global*
@@ -108,10 +136,20 @@ setting in the game's ESC menu meanwhile. A crash's restore file is settled at t
 ## Import / Export
 
 Settings › PortBox › Import / Export saves all of PortBox's data as one `.zip`: `portbox.json`, `library.json`,
-`global.ini`, the title screens chosen in PortBox, and the library's view choices (grouping, sorting, tile size:
+`global.ini`, every title screen (below), and the library's view choices (grouping, sorting, tile size:
 `ui-prefs.json`). The WebView2 PortBox writes and reads the same `.zip`. Import replaces all of it with an export's, after copying what was there to
 `data\backups\<date>-<time>\`. Only PortBox's own files are taken from a `.zip`. Folders are kept as paths, so on another
 PC an export finds the ports only where they lie at the same places.
+
+**Title screens travel with the export, wherever they are kept.** It holds the whole common folder (`data\titlescreens\`) and a copy
+of every other picture the library shows: from a game's own `.titlescreen\` folder, the one beside the games, or the game's folder.
+An import puts them all in the common folder, under the names given in [Title screens](#title-screens), so the library looks the same
+even where the ports have no pictures of their own.
+
+- After an import the common folder has a picture for each of those games, and it comes first: a new picture in a game's own
+  `.titlescreen\` folder shows only once the one in the common folder is deleted. *Title screen…* replaces it directly.
+- An import replaces the common folder; the pictures that were in it are in the backup.
+- A PC game's picture is found again only if its program is at the same path, like the game itself.
 
 **Daily copies:** the first time PortBox reads its library each day it copies the same data, without title screens, to
 `data\backups\daily\<date>\`; the last ten are kept. *Go back...* beside a day on that card returns to it.
@@ -125,5 +163,5 @@ PC an export finds the ports only where they lie at the same places.
   `"#000000"` (the default) or `"#1a1a1a"`, or `"blur"` for a blurred copy of the picture; set only here and read at the
   next start or refresh (↻)); and `theme` (PortBox, Obsidian, Cobalt, Emerald, Amber, Crimson, Gold or Silver), chosen in Settings › PortBox › Appearance; `data\global.ini`; `data\library.json` —
   favorites, play count, last played, play time; `data\ui-prefs.json` — each tab's grouping and sorting, tile size;
-  `data\titlescreens\` — pictures chosen in PortBox.
+  `data\titlescreens\` — the common folder for [title screens](#title-screens).
 - `<port>\launcher-last-run.log` — the port's console output from its last launch.

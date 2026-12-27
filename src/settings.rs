@@ -421,7 +421,7 @@ impl App {
             play_opacity_row(a, ui, t);
         });
         let hit = self.fold_card(ui, "card-data", "Import / Export", &[("Export…", 1), ("Import…", 0)], |a, ui| {
-            note(ui, "One **.zip** holds all of PortBox's data: its ports folders and games (portbox.json: PC games, removed games, category order, theme, play button and picture settings), favorites and play times (library.json), Settings (global.ini), the title screens you chose, and the library's view choices (grouping, sorting, tile size). **Import** replaces all of it; what was there is first kept in **data\\backups\\**. Folders are kept as paths, so an export moved to another PC finds its ports only where they are at the same places.", t);
+            note(ui, "One **.zip** holds all of PortBox's data: its ports folders and games (portbox.json: PC games, removed games, category order, theme, play button and picture settings), favorites and play times (library.json), Settings (global.ini), every title screen the library shows, wherever it is kept, and the library's view choices (grouping, sorting, tile size). **Import** replaces all of it; what was there is first kept in **data\\backups\\**, and all title screens go to the common folder, **data\\titlescreens\\**. Folders are kept as paths, so an export moved to another PC finds its ports only where they are at the same places.", t);
             heading(ui, "Daily copies", t);
             empty(ui, "Made the first time PortBox reads its library each day; the last ten days are kept. Without title screens.", t);
             let mut back = None;

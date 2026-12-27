@@ -446,7 +446,7 @@ impl App {
                 }));
             }
             Act::AskImport => self.confirm = Some(Confirm { title: "Import PortBox's data from an export?".into(),
-                text: "It replaces the ports folders, games, category order, theme, favorites, play times, Settings and chosen title screens. What is there now is kept in data\\backups\\ first.".into(),
+                text: "It replaces the ports folders, games, category order, theme, favorites, play times, Settings and the title screens in data\\titlescreens\\. What is there now is kept in data\\backups\\ first.".into(),
                 yes: "Choose the export…", act: Act::Import }),
             Act::Import => ask(Ask::File { title: "Import PortBox's data".into(), kind: "PortBox data", exts: &["zip"] }, Box::new(|d, p| {
                 match crate::core::import_data(&d.state, &p) {
