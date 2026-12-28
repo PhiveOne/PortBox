@@ -176,7 +176,13 @@ fn main() -> eframe::Result {
         centered: true,
         ..Default::default()
     };
-    eframe::run_native("PortBox", opts, Box::new(|cc| Ok(Box::new(App::new(cc)))))
+    let state = Arc::new(std::sync::OnceLock::new());
+    let kept = state.clone();
+    let r = eframe::run_native("PortBox", opts, Box::new(move |cc| { let app = App::new(cc); let _ = kept.set(app.state.clone()); Ok(Box::new(app)) }));
+    // Closed while a game runs: without a window, stay until it has quit, to put its settings back and count its play time.
+    single::leave();
+    if let Some(s) = state.get() { crate::core::wait_for_games(s); }
+    r
 }
 
 impl App {
@@ -191,7 +197,7 @@ impl App {
             let (out, ctx) = (out.clone(), ctx.clone());
             crate::core::open(move |e| {
                 // The game is over: back to PortBox.
-                if matches!(e, GameEvent::Exited { .. }) {
+                if matches!(e, GameEvent::Exited { .. }) && !single::left() {
                     front(window);
                     ctx.send_viewport_cmd(ViewportCommand::Focus);
                 }

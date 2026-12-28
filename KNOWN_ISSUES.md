@@ -23,22 +23,15 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
   while open.
 - **Next:** move to Resolved once seen on Windows. To try it: export first, then add a comma before a `]` in the file.
 
-### 2. A game run from both PortBoxes at once can keep global settings as its own
+### 2. A port started twice, from two PortBoxes or by hand, could keep global settings as its own: fixed, to be confirmed
 
 - **Symptom:** after quitting, a port's own `settings.ini` holds values that came from Settings.
-- **Reproduce:** start a port in one PortBox, and while it runs start the old PortBox, or start the same port from the other one.
-- **Found:** by reading the code, not seen happen. Both use the same `settings.launcher-restore.json` beside the port. At start
-  this PortBox leaves a port alone while its program runs (`in_use`), but the old one does not check, and `launch` in both
-  settles a restore file without checking.
-- **Next:** check `in_use` in `launch` too, and refuse with "already running". The old PortBox cannot be helped from here.
-
-### 3. Closing PortBox while a game runs delays putting its settings back (inherited)
-
-- **Symptom:** the port's `settings.ini` still holds the global values after it quits, and its play time is not counted.
-- **Reproduce:** start a port, close PortBox, quit the port, look at its `settings.ini`.
-- **Found:** the thread that waits for the game (`watch`) ends with PortBox. The settings are put back at the next start of
-  PortBox or the next launch of that port, so nothing is lost, unless the port is started some other way in between.
-- **Next:** ask before closing while a game runs, or hide the window and stay until it quits.
+- **Found:** by reading the code, not seen happen. Every launch uses the same `settings.launcher-restore.json` beside the port, and `launch`
+  settled it without checking whether the port was running.
+- **Fixed 27 Dec 2026:** `launch` checks `in_use` first and refuses with "is already running, though not from this window". `in_use` now
+  knows a running program from a file that may not be written to. The old PortBox (`..\portbox`) still does not check.
+- **Checked:** the test `a_port_running_elsewhere_is_left_alone`, and two test copies of PortBox with a stand-in port.
+- **Next:** move to Resolved once seen in the running program.
 
 ### 4. global.ini edited by hand while PortBox is open is overwritten (inherited)
 
@@ -128,6 +121,11 @@ to Resolved, or open an entry, once tried.
 
 ## Resolved
 
+- **Closing PortBox while a game ran delayed putting its settings back**, and its play time was not counted: the thread that waits for the
+  game (`watch`) ended with PortBox. Fixed 27 Dec 2026: the window closes at once, and the program stays without one until the game has quit
+  (`wait_for_games` in `main`). Started again meanwhile, PortBox opens a new window (`single::leave`), which does not show that game as
+  running but does not start it a second time either. If the program is ended by force, the settings are put back at the next start.
+  Confirmed by the user in the running program.
 - **Settings changed in a game were lost at its next launch**, such as save and load state moved off LB and RB in a game that plays with
   them: Settings won over every game's own, and `apply_overrides` wrote the global value at each launch. Changed 27 Dec 2026, at the
   owner's request: a port's own setting wins (`port_wins`). A port writes all its settings, so its own are those that are not its default,

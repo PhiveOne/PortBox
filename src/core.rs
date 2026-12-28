@@ -1693,6 +1693,15 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
             Err(e) => fail(state, format!("cannot start {}: {e}", g.exe.display())),
         };
     }
+    // Its settings.ini belongs to the launch it runs from. It may have just quit: a moment for Windows to let go of it.
+    let mut tries = 0;
+    while in_use(&g.exe) {
+        tries += 1;
+        if tries == 10 {
+            return fail(state, format!("{} is already running, though not from this window. Quit it first.", g.title));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
     restore_overrides(&settings); // a launch that never finished
     if let Err(e) = apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &port_defaults(&g.family, &g.board)) {
         return fail(state, e);
@@ -1785,6 +1794,13 @@ pub fn watch(state: &Arc<AppState>, id: String, mut child: std::process::Child, 
     });
 }
 
+/// Wait until every game started here has quit and `watch` has put its settings back: PortBox, closed, ends only then.
+pub fn wait_for_games(state: &AppState) {
+    while !state.running.lock().unwrap().is_empty() {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+    }
+}
+
 /// Close a running game: ask its windows first, as their X does, so it can save its settings; end it (and what it started)
 /// if it is still there after `patience`. What follows is as after any game: settings put back, play time counted.
 pub fn close_game(state: &AppState, id: &str, patience: std::time::Duration) -> Result<(), String> {
@@ -1822,11 +1838,11 @@ pub fn close_game(state: &AppState, id: &str, patience: std::time::Duration) -> 
     end(true).map(|_| ())
 }
 
-/// A program that runs cannot be opened for writing: its game may have been started by the other PortBox, which puts its
-/// settings back itself.
+/// A program that runs cannot be opened for writing (a sharing violation, not a folder that may not be written to): its
+/// game may have been started by another PortBox, which puts its settings back itself.
 pub fn in_use(exe: &Path) -> bool {
-    let read_only = fs::metadata(exe).map_or(true, |m| m.permissions().readonly());
-    cfg!(windows) && !read_only && fs::OpenOptions::new().write(true).open(exe).is_err()
+    const SHARING_VIOLATION: i32 = 32;
+    cfg!(windows) && fs::OpenOptions::new().write(true).open(exe).err().and_then(|e| e.raw_os_error()) == Some(SHARING_VIOLATION)
 }
 
 /// Restore files left by launches that never finished (PortBox closed or crashed while a game ran).
@@ -2127,6 +2143,42 @@ mod tests {
         }
         assert!(s.running.lock().unwrap().is_empty() && s.programs.lock().unwrap().is_empty());
         assert!(close_game(&s, "pc/x", std::time::Duration::ZERO).is_err());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// A port that runs already, started by another PortBox or by hand, is not started again, and its files are left alone.
+    #[cfg(windows)]
+    #[test]
+    fn a_port_running_elsewhere_is_left_alone() {
+        let s = test_state("elsewhere");
+        let dir = s.data.join("ports").join("Some Game").join("b").join("Release");
+        fs::create_dir_all(&dir).unwrap();
+        let (exe, settings) = (dir.join("TypeXPort.exe"), dir.join("settings.ini"));
+        // Windows' own ping stands in: it runs for as long as it is told to, and ends at once when told nothing.
+        fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &exe).unwrap();
+        fs::write(&settings, "[video]\r\nwindow_scale = 2\r\n").unwrap();
+        set_global(&s, IniMap::from([("video".into(), BTreeMap::from([("window_scale".to_string(), "4".to_string())]))])).unwrap();
+        add_path(&s, s.data.join("ports").to_string_lossy().into_owned()).unwrap();
+        let id = library(&s).unwrap().games[0].id.clone();
+        // The other launch, with Settings' value in the port's file and a note of what it replaced.
+        apply_overrides(&settings, &s.global(), &port_defaults("typex", "typex")).unwrap();
+        let files = || (fs::read_to_string(&settings).unwrap(), fs::read_to_string(settings.with_file_name(RESTORE_FILE)).unwrap());
+        let before = files();
+        assert!(!in_use(&exe));
+        let mut other = Command::new(&exe).args(["-n", "60", "127.0.0.1"]).stdout(Stdio::null()).spawn().unwrap();
+        assert!(in_use(&exe));
+        let e = launch(&s, id.clone()).unwrap_err();
+        assert!(e.contains("already running"), "{e}");
+        assert!(s.running.lock().unwrap().is_empty());
+        assert_eq!(files(), before);
+        // Once it has quit, the port starts, and closing waits until its settings are back and its play is counted.
+        other.kill().unwrap();
+        other.wait().unwrap();
+        launch(&s, id.clone()).unwrap();
+        wait_for_games(&s);
+        assert_eq!(IniDoc::load(&settings).get("video", "window_scale").unwrap(), "2");
+        assert!(!settings.with_file_name(RESTORE_FILE).exists());
+        assert_eq!(s.stats().unwrap()[&id].play_count, 1);
         let _ = fs::remove_dir_all(&s.data);
     }
 
