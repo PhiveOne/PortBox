@@ -822,18 +822,41 @@ pub fn library(state: &AppState) -> Result<Library, String> {
     })
 }
 
-/// The whole global layer: absent keys are "use each game's setting".
-pub fn set_global(state: &AppState, values: IniMap) -> Result<(), String> {
-    let mut doc = IniDoc::with_header(&[
-        "# PortBox global settings: each key here is used by every game that has not its own.",
-        "# Plain sections are for every platform; [<platform>/<section>] for one platform's (neogeo, nes, cps) or board's (cps2).",
-        "# A key left out lets each game use its own. Written by PortBox's GLOBAL SETTINGS page.",
-    ]);
-    for (section, keys) in &values {
-        for (k, v) in keys {
-            if !v.is_empty() {
-                doc.set(section, k, v);
+/// global.ini as it is now. A file that is not there holds nothing; one that cannot be read is an error, so nothing is saved over it.
+fn global_doc(state: &AppState) -> Result<IniDoc, String> {
+    match fs::read(state.data.join("global.ini")) {
+        Ok(b) => String::from_utf8(b).map(|t| IniDoc::parse(&t)).map_err(|_| "data\\global.ini is not saved as UTF-8 text. PortBox changes nothing in it until it is.".into()),
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(IniDoc::default()),
+        Err(e) => Err(format!("data\\global.ini cannot be read: {e}")),
+    }
+}
+
+/// The global layer as global.ini holds it now, edits by hand included: absent keys are "use each game's setting".
+pub fn read_global(state: &AppState) -> Result<IniMap, String> {
+    global_doc(state).map(|d| d.to_map())
+}
+
+/// Write what changed from `old` to `new` into global.ini; every other line, one written by hand meanwhile too, stays.
+pub fn change_global(state: &AppState, old: &IniMap, new: &IniMap) -> Result<(), String> {
+    let mut doc = global_doc(state)?;
+    if doc.is_empty() {
+        doc = IniDoc::with_header(&[
+            "# PortBox global settings: each key here is used by every game that has not its own.",
+            "# Plain sections are for every platform; [<platform>/<section>] for one platform's (neogeo, nes, cps) or board's (cps2).",
+            "# A key left out lets each game use its own. Written by PortBox's GLOBAL SETTINGS page.",
+        ]);
+    }
+    let get = |m: &IniMap, s: &str, k: &str| m.get(s).and_then(|m| m.get(k)).filter(|v| !v.is_empty()).cloned();
+    for (section, keys) in old {
+        for k in keys.keys().filter(|k| get(new, section, k).is_none()) {
+            while doc.get(section, k).is_some() {
+                doc.remove(section, k);
             }
+        }
+    }
+    for (section, keys) in new {
+        for (k, v) in keys.iter().filter(|(k, v)| !v.is_empty() && get(old, section, k).as_ref() != Some(*v)) {
+            doc.set(section, k, v);
         }
     }
     doc.save(&state.data.join("global.ini")).map_err(|e| e.to_string())
@@ -2146,6 +2169,40 @@ mod tests {
         let _ = fs::remove_dir_all(&s.data);
     }
 
+    /// Editing global.ini by hand while PortBox is open: a change in Settings writes that change alone.
+    #[test]
+    fn global_ini_edited_by_hand_is_kept() {
+        let s = test_state("handedit");
+        let file = s.data.join("global.ini");
+        let map = |v: &[(&str, &str, &str)]| v.iter().fold(IniMap::new(), |mut m, (s, k, v)| { m.entry(s.to_string()).or_default().insert(k.to_string(), v.to_string()); m });
+        let first = map(&[("video", "fullscreen", "1"), ("audio", "volume", "50")]);
+        change_global(&s, &IniMap::new(), &first).unwrap();
+        assert!(fs::read_to_string(&file).unwrap().starts_with("# PortBox global settings"));
+        // By hand: one value changed, one added, one comment, and a byte order mark.
+        let by_hand = fs::read_to_string(&file).unwrap().replace("volume = 50", "volume = 70 ; quieter at night\r\nmute = 0") + "# mine\r\n[cps2/board]\r\nregion = 2\r\n";
+        fs::write(&file, format!("\u{feff}{by_hand}")).unwrap();
+        // Settings, which has not seen that, changes one value and clears none.
+        let mut second = first.clone();
+        second.get_mut("video").unwrap().insert("fullscreen".into(), "2".into());
+        change_global(&s, &first, &second).unwrap();
+        assert_eq!(read_global(&s).unwrap(), map(&[("video", "fullscreen", "2"), ("audio", "volume", "70"), ("audio", "mute", "0"), ("cps2/board", "region", "2")]));
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.contains("# mine") && text.contains("; quieter at night"), "{text}");
+        // One set back to "Game setting" goes, written twice or not.
+        fs::write(&file, text.replace("fullscreen = 2", "fullscreen = 2\r\nfullscreen = 1")).unwrap();
+        change_global(&s, &second, &first.iter().filter(|x| x.0 == "audio").map(|(a, b)| (a.clone(), b.clone())).collect()).unwrap();
+        assert!(!fs::read_to_string(&file).unwrap().contains("fullscreen"));
+        // A file that cannot be read as text is left alone, not taken for an empty one.
+        let bad = [0xffu8, 0xfe, b'[', 0, b'v', 0];
+        fs::write(&file, bad).unwrap();
+        assert!(read_global(&s).is_err() && change_global(&s, &IniMap::new(), &first).is_err());
+        assert_eq!(fs::read(&file).unwrap(), bad);
+        // Deleted by hand: nothing is set.
+        fs::remove_file(&file).unwrap();
+        assert!(read_global(&s).unwrap().is_empty());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
     /// A port that runs already, started by another PortBox or by hand, is not started again, and its files are left alone.
     #[cfg(windows)]
     #[test]
@@ -2157,7 +2214,7 @@ mod tests {
         // Windows' own ping stands in: it runs for as long as it is told to, and ends at once when told nothing.
         fs::copy(Path::new(&std::env::var("SystemRoot").unwrap()).join("System32").join("PING.EXE"), &exe).unwrap();
         fs::write(&settings, "[video]\r\nwindow_scale = 2\r\n").unwrap();
-        set_global(&s, IniMap::from([("video".into(), BTreeMap::from([("window_scale".to_string(), "4".to_string())]))])).unwrap();
+        change_global(&s, &IniMap::new(), &IniMap::from([("video".into(), BTreeMap::from([("window_scale".to_string(), "4".to_string())]))])).unwrap();
         add_path(&s, s.data.join("ports").to_string_lossy().into_owned()).unwrap();
         let id = library(&s).unwrap().games[0].id.clone();
         // The other launch, with Settings' value in the port's file and a note of what it replaced.

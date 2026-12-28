@@ -134,8 +134,9 @@ One left on *Game setting* lets each game use its own. *Global*
 (display, audio, hotkeys, rewind, menu) reaches every port; each platform's own (its players' keys and buttons, rapid fire,
 its options — Neo Geo region and system (AES/MVS), NES overscan, CPS-2/CPS-3 board) reaches only that platform's ports, or one board's.
 
-`data\global.ini` holds them: plain sections for every platform, `[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for
-one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
+`data\global.ini` holds them, and may be edited by hand, also while PortBox is open: it reads the file again when you come back
+to its window or refresh (↻), and a change in Settings writes that change alone. It has plain sections for every platform,
+`[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
 in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
 setting in the game's ESC menu meanwhile: that stays the game's own, at its next launches too (noted in
 `settings.launcher-own.json`). A crash's restore file is settled at the next start. The ports need no rebuild.

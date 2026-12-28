@@ -33,13 +33,6 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Checked:** the test `a_port_running_elsewhere_is_left_alone`, and two test copies of PortBox with a stand-in port.
 - **Next:** move to Resolved once seen in the running program.
 
-### 4. global.ini edited by hand while PortBox is open is overwritten (inherited)
-
-- **Symptom:** an edit to `data\global.ini` disappears.
-- **Reproduce:** with PortBox open, edit the file, then change any setting in Settings.
-- **Found:** `App::global` is read at start and after an import only, and saved whole. Refresh does not read it again.
-- **Next:** read it again on Refresh, or when the file's time has changed since it was last read or written.
-
 ### 5. A PC game moved to another tab showed a "PC" that could not be changed: fixed, to be confirmed
 
 - **Symptom:** a game moved from PC Ports to Coin Op read "PC · Arcade" on its tile. Changing its Platform changed only "Arcade".
@@ -71,8 +64,12 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Seen:** 26 Dec 2026, by scripted clicks: *Group by* clicked, then two ST-V games started within a second of each other, both
   then closed through their windows. The window had also been made wider about then.
 - **Ruled out:** one game (Ajax) started and closed the same way leaves the library working. PortBox was not hung.
-- **Next:** try two games started at once, and a game started while the *Group by* list is open. Look for something left lying over the
-  library (an `Area`, or a list egui still counts as open).
+- **Tried 27 Dec 2026, not reproduced:** a test copy given simulated mouse input, about 600 sequences: two games started at once, a game
+  started with the *Group by* or *Sort* list open, presses without a release, the window losing focus or changing its width, the game's panel
+  and picking games. No list, panel or `Area` stayed over the library. The panel's veil (`drawer_view`) would fit the symptom, but its
+  animation always ends at 0. The stand-in games had no window, so real windows and their focus were not covered.
+- **Next:** if it is seen again, before restarting: do *Settings* and back, moving the window, and Esc cure it? Is another program's window
+  lying over PortBox? A window over the lower part would look the same (a guess, nothing points to it yet).
 
 ### 8. A copied Type X port was given its own folder as the game's: fixed, to be confirmed
 
@@ -121,6 +118,10 @@ to Resolved, or open an entry, once tried.
 
 ## Resolved
 
+- **global.ini edited by hand while PortBox is open was overwritten** at the next change in Settings: it was read at start and after an
+  import only, and saved whole. Fixed 27 Dec 2026: `change_global` writes only what changed in Settings and keeps comments; the file is read
+  again when the window gets the focus back, on Refresh and after each change. One that is not UTF-8 text or cannot be read is left alone,
+  with a message. Confirmed by the user in the running program. A file from before keeps its old first comment line, which states the old rule.
 - **Closing PortBox while a game ran delayed putting its settings back**, and its play time was not counted: the thread that waits for the
   game (`watch`) ended with PortBox. Fixed 27 Dec 2026: the window closes at once, and the program stays without one until the game has quit
   (`wait_for_games` in `main`). Started again meanwhile, PortBox opens a new window (`single::leave`), which does not show that game as

@@ -45,7 +45,16 @@ impl IniDoc {
 
     pub fn load(path: &Path) -> IniDoc {
         let text = fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned()).unwrap_or_default();
-        IniDoc { lines: text.lines().map(|l| l.to_string()).collect() }
+        IniDoc::parse(&text)
+    }
+
+    /// Some editors begin a file with a byte order mark: it is no part of the first line.
+    pub fn parse(text: &str) -> IniDoc {
+        IniDoc { lines: text.trim_start_matches('\u{feff}').lines().map(|l| l.to_string()).collect() }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.lines.iter().all(|l| l.trim().is_empty())
     }
 
     pub fn save(&self, path: &Path) -> std::io::Result<()> {

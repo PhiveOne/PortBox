@@ -53,7 +53,7 @@ pub enum Act {
 
 /// What the worker and running games answer.
 pub enum Msg {
-    Library(Library), Unreadable(String), Offer(String, bool, &'static str, Act), Say(String, bool), Settings(IniMap, String), Show(Vec<String>), Detected(String, String), Game(GameEvent),
+    Library(Library), Unreadable(String), Offer(String, bool, &'static str, Act), Say(String, bool), Settings(IniMap, String), Global(IniMap), Show(Vec<String>), Detected(String, String), Game(GameEvent),
 }
 type Job = Box<dyn FnOnce(&Desk) + Send>;
 /// What a job works with.
@@ -69,6 +69,8 @@ impl Desk {
             Err(e) => { self.send(Msg::Unreadable(e)); false }
         }
     }
+    /// Sends global.ini as it is now, edits by hand included.
+    fn global(&self) -> Result<(), String> { crate::core::read_global(&self.state).map(|g| self.send(Msg::Global(g))) }
     /// Says what went wrong, if anything did.
     fn ok<T>(&self, r: Result<T, String>) -> Option<T> { r.map_err(|e| self.send(Msg::Say(e, true))).ok() }
 }
@@ -114,6 +116,9 @@ pub struct App {
     pub state: Arc<AppState>,
     pub lib: Library,
     pub global: IniMap,
+    /// The global settings as last read from or sent to global.ini, and how many changes are on their way there.
+    global_saved: IniMap,
+    global_waiting: Arc<std::sync::atomic::AtomicUsize>,
     ready: bool,
     /// Why there is no library to show: portbox.json cannot be read.
     pub problem: Option<String>,
@@ -212,7 +217,7 @@ impl App {
         keys::install(wake.clone());
         let theme = state.config().map_or(theme::PORTBOX, |c| theme::by_name(&c.theme)); // shown at once, before the library is read
         let a = App {
-            t: theme, state, lib: Library::default(), global: IniMap::new(), ready: false, problem: None, worker: Worker { tx: Some(tx), thread: Some(thread) }, rx,
+            t: theme, state, lib: Library::default(), global: IniMap::new(), global_saved: IniMap::new(), global_waiting: Default::default(), ready: false, problem: None, worker: Worker { tx: Some(tx), thread: Some(thread) }, rx,
             schema: schema::Schema::load().into(), pics: Pics::new(ctx), acts: vec![], view: String::new(), prefs: BTreeMap::new(), rest: BTreeMap::new(),
             saved_prefs: String::new(), saved_folded: HashSet::new(), search: String::new(), hay: vec![], picked: None, bulk: None, tile: 280.0, focus: None, reveal: false, to_top: false,
             tiles: vec![], starting: None, tab_drag: None, set_tab: "all".into(), shown_tab: String::new(), nav_shut: false, folded: HashSet::new(), jump: None, cards: vec![],
@@ -232,9 +237,17 @@ impl App {
     pub fn job(&self, f: impl FnOnce(&Desk) + Send + 'static) {
         if let Some(tx) = &self.worker.tx { let _ = tx.send(Box::new(f)); }
     }
-    pub fn save_global(&self) {
-        let v = self.global.clone();
-        self.job(move |d| if let Err(e) = crate::core::set_global(&d.state, v) { d.send(Msg::Say(format!("Could not save Settings: {e}"), true)) });
+    /// Saves what changed in Settings since the last time, then takes over what else global.ini holds.
+    pub fn save_global(&mut self) {
+        let new = self.global.clone();
+        let old = std::mem::replace(&mut self.global_saved, new.clone());
+        let waiting = self.global_waiting.clone();
+        waiting.fetch_add(1, Ordering::Relaxed);
+        self.job(move |d| {
+            let r = crate::core::change_global(&d.state, &old, &new).and_then(|_| crate::core::read_global(&d.state));
+            waiting.fetch_sub(1, Ordering::Relaxed);
+            match r { Ok(g) => d.send(Msg::Global(g)), Err(e) => d.send(Msg::Say(format!("Could not save Settings: {e}"), true)) }
+        });
     }
     fn prefs_json(&self) -> String {
         let p = Prefs { tile: self.tile as f64, lib: self.prefs.clone(), settings_tab: self.set_tab.clone(), nav_collapsed: self.nav_shut, rest: self.rest.clone() };
@@ -305,6 +318,7 @@ impl App {
             Msg::Say(s, err) => self.say(ctx, s, err),
             Msg::Offer(s, err, label, act) => self.offer(ctx, s, err, label, act),
             Msg::Settings(global, prefs) => {
+                self.global_saved = global.clone();
                 self.global = global;
                 let p: Prefs = serde_json::from_str(&prefs).unwrap_or_default();
                 self.tile = (p.tile as f32).clamp(200.0, 420.0);
@@ -313,6 +327,8 @@ impl App {
                 self.ready = false; // the library that follows is taken whole
                 self.view.clear();
             }
+            // Not while a change made since then is still to be saved: what follows that one holds both.
+            Msg::Global(g) => if self.global_waiting.load(Ordering::Relaxed) == 0 { self.global_saved = g.clone(); self.global = g; },
             Msg::Unreadable(e) => {
                 // A library already on screen stays; only which games run is brought up to date.
                 let running = self.state.running.lock().unwrap().clone();
@@ -402,7 +418,7 @@ impl App {
                 ctx.memory_mut(|m| if let Some(f) = m.focused() { m.surrender_focus(f) });
             }
             Act::CloseDrawer => self.drawer_open = false,
-            Act::Rescan => self.job(|d| if d.scan() { let n = d.state.games.lock().unwrap().len(); d.say(format!("{n} games found.")); }),
+            Act::Rescan => self.job(|d| { let read = d.global(); if d.scan() { let n = d.state.games.lock().unwrap().len(); d.say(format!("{n} games found.")); } d.ok(read); }),
             Act::AddFolder => ask(Ask::Folder { title: "Choose a game folder, or a folder of ports".into() }, Box::new(|d, p| add(d, vec![p]))),
             Act::AddExe => ask(Ask::File { title: "Choose a game's program".into(), kind: "Programs", exts: &["exe"] }, Box::new(|d, p| add(d, vec![p]))),
             Act::OpenData => self.job(|d| { d.ok(crate::core::open_folder(&d.state, None, None)); }),
@@ -713,6 +729,8 @@ impl App {
     /// every button is let go.
     fn controller(&mut self, ctx: &Context) {
         let focused = ctx.input(|i| i.viewport().focused.unwrap_or(i.focused));
+        // Back from another program: global.ini may have been edited there.
+        if focused && !self.pads.focused.swap(focused, Ordering::Relaxed) && self.ready { self.job(|d| { let _ = d.global(); }); }
         self.pads.focused.store(focused, Ordering::Relaxed);
         let game = self.pads.released.load(Ordering::Relaxed);
         if !focused || game || self.capture.is_some() { self.pad_mute = true; self.pad_held.clear(); return }
