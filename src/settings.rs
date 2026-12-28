@@ -27,8 +27,9 @@ fn get<'a>(m: &'a IniMap, s: &str, k: &str) -> Option<&'a String> { m.get(s)?.ge
 fn count(m: &IniMap, c: &Cat) -> usize { c.rows.iter().filter(|r| !r.s.is_empty() && get(m, &scoped(&c.scope, &r.s), &r.k).is_some()).count() }
 
 enum Change { Set(String), Clear, Capture }
-/// What a row shows: its own value, one decided above it (and by whom), and whether it is on the Settings page.
-struct Cell<'a> { own: Option<&'a String>, over: Option<(&'a String, &'static str)>, global: bool }
+/// What a row shows: its own value, the one from Settings (and from which page), whether it is on the Settings page, and whether
+/// its own value wins (one chosen for this game).
+struct Cell<'a> { own: Option<&'a String>, over: Option<(&'a String, &'static str)>, global: bool, kept: bool }
 
 fn card<R>(ui: &mut Ui, t: Theme, add: impl FnOnce(&mut Ui) -> R) -> R {
     let r = Frame::new().fill(t.panel).stroke(Stroke::new(1.0, Color32::BLACK)).corner_radius(6)
@@ -55,19 +56,18 @@ impl App {
         if !ui.is_rect_visible(b) { return None }
         if q.contains_pointer() { ui.painter().rect_filled(b.shrink2(vec2(1.0, 0.0)), 0, t.raise1); }
         if !first { ui.painter().hline(b.x_range().shrink(1.0), b.top(), Stroke::new(1.0, t.raise1)); }
-        let locked = c.over.is_some();
+        let over = c.over.filter(|_| !c.kept);
         let unset = c.global && c.own.is_none();
-        let v = c.over.map(|o| o.0).or(c.own).unwrap_or(&r.def).clone();
+        let v = over.map(|o| o.0).or(c.own).unwrap_or(&r.def).clone();
         let cy = b.center().y;
         let mut out = None;
         let mut x = b.right() - 22.0;
         let mut next = |w: f32, h: f32| { x -= w; let q = Rect::from_min_size(pos2(x, cy - h / 2.0), vec2(w, h)); x -= 10.0; q };
         let mut w = W::new(ui, t);
         let rb = next(30.0, 30.0);
-        let can = if c.global { !unset } else { !locked && c.own.is_some_and(|o| *o != r.def) };
-        if can && w.icon_btn(rb, id.with("reset"), RESET, 15.0, false, if c.global { "Back to each game's own setting" } else { "Back to the default" }) { out = Some(Change::Clear); }
-        w.locked = locked;
-        if locked { w.p.multiply_opacity(0.35) } else if unset { w.p.multiply_opacity(if q.contains_pointer() { 0.8 } else { 0.45 }) }
+        let can = if c.global { !unset } else { c.kept };
+        if can && w.icon_btn(rb, id.with("reset"), RESET, 15.0, false, if c.global { "Back to each game's own setting" } else if c.over.is_some() { "Back to the one in Settings" } else { "Back to the default" }) { out = Some(Change::Clear); }
+        if unset { w.p.multiply_opacity(if q.contains_pointer() { 0.8 } else { 0.45 }) }
         let sel = if c.global { 230.0 } else { 180.0 };
         let new = match r.kind.as_str() {
             "toggle" => w.switch(next(44.0, 24.0), id, v != "0").then(|| Change::Set(if v != "0" { "0" } else { "1" }.into())),
@@ -76,16 +76,16 @@ impl App {
                 let o = next(64.0, 30.0);
                 let f = ((v.parse::<f64>().unwrap_or(r.min) - r.min) / (r.max - r.min)) as f32;
                 // While it is dragged only the row shows the new value; it is set once let go.
-                let s = w.slider(next(if c.global { 180.0 } else { 130.0 }, 30.0), id, f).filter(|_| !locked);
+                let s = w.slider(next(if c.global { 180.0 } else { 130.0 }, 30.0), id, f);
                 let nv = s.map(|(s, done)| { let n = r.min + ((s as f64 * (r.max - r.min)) / r.step).round() * r.step; (format!("{:.*}", r.decimals, n.min(r.max)), done) });
                 text(&w.p, o.right_center(), Align2::RIGHT_CENTER, &self.schema.display(r, nv.as_ref().map_or(&v, |n| &n.0), names), UI, 14.0, 0.0, t.text2, 80.0);
                 nv.filter(|n| n.1 && n.0 != v).map(|n| Change::Set(n.0))
             }
             _ => w.bind(next(150.0, 32.0), id, &self.schema.display(r, &v, names)).then_some(Change::Capture),
         };
-        if !locked { out = out.or(new); }
+        out = out.or(new);
         w.p.set_opacity(1.0);
-        let badge = match (locked, unset) { (true, _) => c.over.map(|o| (o.1, true)), (_, true) => Some(("Game setting", false)), _ => None };
+        let badge = if unset { Some(("Game setting", false)) } else { c.over.map(|o| if c.kept { ("This game", false) } else { (o.1, true) }) };
         if let Some((s, on)) = badge {
             let s = s.to_uppercase();
             let bw = s.len() as f32 * 8.0 + 14.0;
@@ -218,7 +218,7 @@ impl App {
                     let head: &[(&str, u8)] = if total > 0 { &[("Use game settings for all", 0)] } else { &[] };
                     let hit = self.fold_card(ui, "card-intro", "How settings apply", head, |_, ui| {
                         let n = match total { 0 => "Nothing is set globally yet: each game uses its own settings.".to_string(), 1 => "**1** setting is set globally now, in all categories.".into(), n => format!("**{n}** settings are set globally now, in all categories.") };
-                        note(ui, &format!("A setting chosen here is used by **every game**, over the game's own. **Global** settings reach every category's ports (PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); a category's own override the Global ones for its ports: controls plus the same Display, Audio, Hotkeys & States, Rewind and In-Game Menu & Cheats. A setting left on **Game setting** lets each game use its own (the one in its ESC menu, or in its gear panel in the library).\n{n}"), t);
+                        note(ui, &format!("A setting chosen here is used by **every game** that has not its own: one changed in a game's ESC menu, or in its gear panel in the library, wins there. **Global** settings reach every category's ports (PC Engine ports, whose host differs, take only its screen mode, window scale, filter, pacing, overlay, sound and menu settings); a category's own override the Global ones for its ports: controls plus the same Display, Audio, Hotkeys & States, Rewind and In-Game Menu & Cheats. A setting left on **Game setting** lets each game use its own (the one in its ESC menu, or in its gear panel in the library).\n{n}"), t);
                     });
                     if hit.is_some() { self.acts.push(Act::AskClear); }
                 }
@@ -229,7 +229,7 @@ impl App {
                         let mut change = None;
                         for (i, r) in cat.rows.iter().enumerate() {
                             let s = scoped(&cat.scope, &r.s);
-                            let cell = Cell { own: get(&a.global, &s, &r.k), over: None, global: true };
+                            let cell = Cell { own: get(&a.global, &s, &r.k), over: None, global: true, kept: false };
                             let id = Id::new(("set", &s, &r.k, &cat.id));
                             if let Some(c) = a.setting_row(ui, r, cell, id, names.as_ref(), i == 0) { change = Some((c, s, r.clone())); }
                         }
@@ -283,8 +283,8 @@ impl App {
         match crate::core::set_game_settings(&self.state, g.id.clone(), values) {
             Err(e) => self.say(ctx, e, true),
             Ok(()) => match v {
-                Some(v) => { self.drawer_cfg.entry(s.into()).or_default().insert(k.into(), v); }
-                None => { if let Some(m) = self.drawer_cfg.get_mut(s) { m.remove(k); } }
+                Some(v) => for m in [&mut self.drawer_cfg, &mut self.drawer_own] { m.entry(s.into()).or_default().insert(k.into(), v.clone()); },
+                None => for m in [&mut self.drawer_cfg, &mut self.drawer_own] { if let Some(m) = m.get_mut(s) { m.remove(k); } },
             },
         }
     }
@@ -550,15 +550,13 @@ impl App {
         text(ui.painter(), b.left_center(), Align2::LEFT_CENTER, if pc { "PC GAME" } else { "GAME SETTINGS" }, HEAD, 13.0, 2.0, Color32::from_gray(214), wd);
         let at = ui.cursor().min;
         let s = if pc { "PortBox knows only what is here. The game keeps its own settings; PortBox's Settings do not reach it." }
-            else { "These are this game's own settings. A setting chosen in **Settings** wins over the game's own and is shown locked here." };
+            else { "These are this game's own settings. One changed here or in the game's ESC menu wins over **Settings**; the others follow Settings, whose page is named beside them." };
         let h = para(ui.painter(), at, s, 12.5, t.text3, t.text2, wd);
         ui.add_space(h + 12.0);
         if pc { return self.pc_form(ui, gi, g) }
 
-        let f = self.schema.family(&g.family);
-        let mut cats: Vec<Cat> = f.common.iter().cloned().map(|mut c| { c.scope.clear(); c }).collect();
-        cats.extend(f.boards.get(&g.board).unwrap_or(&f.own).iter().cloned());
-        let names = f.pad_names.clone();
+        let cats = self.schema.game_cats(&g.family, &g.board);
+        let names = self.schema.family(&g.family).pad_names.clone();
         if !cats.iter().any(|c| c.id == self.drawer_cat) { self.drawer_cat = "display".into(); }
         ui.scope(|ui| {
             ui.spacing_mut().item_spacing = vec2(6.0, 6.0);
@@ -581,7 +579,9 @@ impl App {
             for (i, r) in cat.rows.iter().enumerate() {
                 let gl = &self.global;
                 let over = get(gl, &scoped(&g.family, &r.s), &r.k).map(|v| (v, "Category")).or_else(|| get(gl, &scoped(&cat.scope, &r.s), &r.k).map(|v| (v, "Global")));
-                let cell = Cell { own: get(&self.drawer_cfg, &r.s, &r.k), over, global: false };
+                let own = get(&self.drawer_cfg, &r.s, &r.k);
+                let kept = crate::core::port_wins(&self.drawer_own, &self.drawer_def, &r.s, &r.k, own.map(String::as_str));
+                let cell = Cell { own, over, global: false, kept };
                 if let Some(c) = self.setting_row(ui, r, cell, Id::new(("own", &g.id, &r.s, &r.k)), Some(&names), i == 0) { change = Some((c, r.clone())); }
             }
             ui.add_space(4.0);

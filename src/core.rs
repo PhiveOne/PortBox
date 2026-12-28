@@ -4,12 +4,12 @@
 //! telling the machine) and in games added one by one; both layouts work, the recompiler's (`b/Release/`) and the one
 //! Clean-Ports.ps1 leaves (the program in the game's folder).
 //!
-//! Settings are layered: a setting set in Global Settings wins over every game's own; one left unset is the game's own
-//! (its settings.ini, as its ESC menu writes it). global.ini holds the settings every machine shares in plain sections
+//! Settings are layered: a game's own setting (its settings.ini, as its ESC menu writes it) wins over one set in Global
+//! Settings, and that one over the port's default (`port_wins`). global.ini holds the settings every machine shares in plain sections
 //! (`[video]`) and a machine's own under its scope (`[neogeo/input.p1]`, `[cps2/board]`). The ports read only their own
 //! settings.ini, so at launch the global values are written into it and the values they replaced are noted in
 //! `settings.launcher-restore.json`; when the game quits those values are put back, except where the player changed the
-//! setting in the game's menu meanwhile (that change is kept as the game's own). A restore file left by a crash is
+//! setting in the game's menu meanwhile (that change is kept as the game's own, and noted in `settings.launcher-own.json`). A restore file left by a crash is
 //! applied the next time PortBox starts.
 use crate::ini::{same_value, IniDoc, IniMap};
 use crate::machines::{self, find_games, is_pce_marker, machine_of, port_exe, shared_keys};
@@ -25,6 +25,8 @@ use std::time::{SystemTime, UNIX_EPOCH};
 /// What a port printed when it last ran, beside its program.
 pub const LOG_FILE: &str = "launcher-last-run.log";
 pub const RESTORE_FILE: &str = "settings.launcher-restore.json";
+/// Beside a port: the settings the player chose for that game over the global ones (`own_settings`).
+pub const OWN_FILE: &str = "settings.launcher-own.json";
 pub const IMAGE_EXTS: [&str; 4] = ["png", "jpg", "jpeg", "webp"];
 
 // ---------------------------------------------------------------------------------------------------- data
@@ -482,17 +484,23 @@ pub fn port_args(game_dir: &Path, exe: &Path) -> Option<String> {
 /// The game folder to name to a Type X port. Its `game.path` (beside its program) holds that folder's full path, which is wrong
 /// once port and game were copied elsewhere: then a folder of that name in the port's folder or one above it, or in a
 /// `games` folder there (`.local\games` beside `.local\ports`), is given instead. None: the port finds it by itself.
+/// The folder must hold the game's own program, which `port.json` names: a port is often called what its game folder is.
 pub fn game_folder(game_dir: &Path, exe: &Path) -> Result<Option<PathBuf>, String> {
     let Ok(bytes) = fs::read(exe.with_file_name("game.path")) else { return Ok(None) };
     // Written in Windows' own code page, whose letters here are Latin-1's.
     let text = String::from_utf8(bytes).unwrap_or_else(|e| e.as_bytes().iter().map(|&b| b as char).collect());
     let Some(was) = text.trim_start_matches('\u{feff}').lines().next().map(str::trim).filter(|l| !l.is_empty()) else { return Ok(None) };
-    if exe.with_file_name(was).is_dir() {
+    let program = fs::read_to_string(game_dir.join("port.json")).ok()
+        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+        .and_then(|v| v.get("executable")?.as_str().filter(|e| !e.is_empty()).map(String::from));
+    let holds_game = |p: &Path| p.is_dir() && program.as_ref().map_or_else(|| port_exe(p).is_none(), |e| p.join(e).is_file());
+    if holds_game(&exe.with_file_name(was)) {
         return Ok(None);
     }
     let name = was.rsplit(['\\', '/']).find(|s| !s.is_empty()).unwrap_or(was);
-    game_dir.ancestors().take(5).flat_map(|a| [a.join(name), a.join("games").join(name)]).find(|p| p.is_dir()).map(Some).ok_or_else(|| {
-        format!("This port also needs its game folder, {was}, which is not on this computer. Copy the folder \"{name}\" into {}.", game_dir.display())
+    game_dir.ancestors().take(5).flat_map(|a| [a.join(name), a.join("games").join(name)]).find(|p| holds_game(p)).map(Some).ok_or_else(|| {
+        let with = program.as_ref().map_or(String::new(), |e| format!(" (the one with {e} in it)"));
+        format!("This port also needs its game folder, {was}, which is not on this computer. Copy the folder \"{name}\"{with} into {}.", game_dir.display())
     })
 }
 
@@ -625,13 +633,56 @@ pub fn global_for(global: &IniMap, family: &str, board: &str) -> IniMap {
     out
 }
 
-/// Write the global layer into a port's settings.ini, noting what it replaced in the restore file.
-pub fn apply_overrides(settings: &Path, global: &IniMap) -> Result<(), String> {
+/// The settings the player chose for a game while a global one was in force, in its menu or its panel, each with the value it
+/// had then. A port writes every setting it has, so its settings.ini alone does not tell a default that was chosen from one
+/// that was never touched.
+pub fn own_settings(settings: &Path) -> IniMap {
+    fs::read_to_string(settings.with_file_name(OWN_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+}
+
+fn save_own_settings(settings: &Path, mut own: IniMap) -> std::io::Result<()> {
+    own.retain(|_, keys| !keys.is_empty());
+    let path = settings.with_file_name(OWN_FILE);
+    if !own.is_empty() {
+        fs::write(path, serde_json::to_string_pretty(&own).unwrap())
+    } else if path.is_file() {
+        fs::remove_file(path)
+    } else {
+        Ok(())
+    }
+}
+
+/// Does the game's own value (`current`) win over a global one? It does when it was chosen (`own_settings`) or is not the
+/// port's default. A setting without a known default counts as untouched.
+pub fn port_wins(own: &IniMap, defaults: &IniMap, section: &str, key: &str, current: Option<&str>) -> bool {
+    let get = |m: &IniMap| m.get(section).and_then(|m| m.get(key)).cloned();
+    current.map_or(false, |c| get(own).is_some() || get(defaults).map_or(false, |d| !same_value(c, &d)))
+}
+
+/// Every setting's default in one platform's ports.
+pub fn port_defaults(family: &str, board: &str) -> IniMap {
+    static SCHEMA: std::sync::OnceLock<crate::schema::Schema> = std::sync::OnceLock::new();
+    let mut out = IniMap::new();
+    for row in SCHEMA.get_or_init(crate::schema::Schema::load).game_cats(family, board).into_iter().flat_map(|c| c.rows) {
+        if !row.s.is_empty() {
+            out.entry(row.s).or_default().insert(row.k, row.def);
+        }
+    }
+    out
+}
+
+/// Write the global layer into a port's settings.ini where the port has no choice of its own, noting what it replaced in the
+/// restore file.
+pub fn apply_overrides(settings: &Path, global: &IniMap, defaults: &IniMap) -> Result<(), String> {
     let mut doc = IniDoc::load(settings);
     let mut entries = Vec::new();
+    let own = own_settings(settings);
     for (section, keys) in global {
         for (k, v) in keys {
             let original = doc.get(section, k);
+            if port_wins(&own, defaults, section, k, original.as_deref()) {
+                continue;
+            }
             if original.as_deref().map_or(false, |o| same_value(o, v)) {
                 continue;
             }
@@ -651,12 +702,14 @@ pub fn apply_overrides(settings: &Path, global: &IniMap) -> Result<(), String> {
     })
 }
 
-/// Put back what a launch replaced; keep what the player changed in the game meanwhile.
+/// Put back what a launch replaced; what the player changed in the game meanwhile stays, and is the game's own from then on.
 pub fn restore_overrides(settings: &Path) {
     let restore = settings.with_file_name(RESTORE_FILE);
     let Ok(text) = fs::read_to_string(&restore) else { return };
     let entries: Vec<RestoreEntry> = serde_json::from_str(&text).unwrap_or_default();
     let mut doc = IniDoc::load(settings);
+    let mut own = own_settings(settings);
+    let mut chosen = false;
     for e in &entries {
         let current = doc.get(&e.section, &e.key);
         if current.as_deref().map_or(true, |c| same_value(c, &e.applied)) {
@@ -664,7 +717,13 @@ pub fn restore_overrides(settings: &Path) {
                 Some(v) => doc.set(&e.section, &e.key, v),
                 None => doc.remove(&e.section, &e.key),
             }
+        } else if let Some(c) = current {
+            own.entry(e.section.clone()).or_default().insert(e.key.clone(), c);
+            chosen = true;
         }
+    }
+    if chosen {
+        let _ = save_own_settings(settings, own);
     }
     if doc.save(settings).is_ok() {
         let _ = fs::remove_file(restore);
@@ -766,7 +825,7 @@ pub fn library(state: &AppState) -> Result<Library, String> {
 /// The whole global layer: absent keys are "use each game's setting".
 pub fn set_global(state: &AppState, values: IniMap) -> Result<(), String> {
     let mut doc = IniDoc::with_header(&[
-        "# PortBox global settings: each key here wins over every game's own settings.ini.",
+        "# PortBox global settings: each key here is used by every game that has not its own.",
         "# Plain sections are for every platform; [<platform>/<section>] for one platform's (neogeo, nes, cps) or board's (cps2).",
         "# A key left out lets each game use its own. Written by PortBox's GLOBAL SETTINGS page.",
     ]);
@@ -799,16 +858,25 @@ pub fn set_game_settings(state: &AppState, id: String, values: IniMap) -> Result
     }
     let path = g.exe.with_file_name("settings.ini");
     let mut doc = IniDoc::load(&path);
+    let mut own = own_settings(&path);
     for (section, keys) in &values {
         for (k, v) in keys {
             if v.is_empty() {
                 doc.remove(section, k);
+                own.get_mut(section).map(|m| m.remove(k)); // the global one again, if there is one
             } else {
                 doc.set(section, k, v);
+                own.entry(section.clone()).or_default().insert(k.clone(), v.clone());
             }
         }
     }
-    doc.save(&path).map_err(|e| e.to_string())
+    doc.save(&path).map_err(|e| e.to_string())?;
+    save_own_settings(&path, own).map_err(|e| e.to_string())
+}
+
+/// A game's `own_settings`, for its panel.
+pub fn get_own_settings(state: &AppState, id: &str) -> IniMap {
+    state.game(id).map(|g| own_settings(&g.exe.with_file_name("settings.ini"))).unwrap_or_default()
 }
 
 pub fn toggle_favorite(state: &AppState, id: String) -> Result<bool, String> {
@@ -1626,7 +1694,7 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
         };
     }
     restore_overrides(&settings); // a launch that never finished
-    if let Err(e) = apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board)) {
+    if let Err(e) = apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &port_defaults(&g.family, &g.board)) {
         return fail(state, e);
     }
 
@@ -1965,6 +2033,25 @@ mod tests {
         assert_eq!(game_folder(&port, &exe), Ok(Some(game.clone())));
         fs::write(exe.with_file_name("game.path"), game.to_string_lossy().as_bytes()).unwrap();
         assert_eq!(game_folder(&port, &exe), Ok(None), "it is where the port looks");
+
+        // A port called what its game folder is: the port's own folder is not the game's, with or without port.json.
+        let port = s.data.join("ports").join("Street Fighter IV");
+        let exe = port.join("b").join("Release").join("TypeXPort.exe");
+        fs::create_dir_all(exe.parent().unwrap()).unwrap();
+        fs::write(&exe, b"").unwrap();
+        fs::write(exe.with_file_name("game.path"), b"Q:\\old\\games\\Street Fighter IV\n").unwrap();
+        assert!(game_folder(&port, &exe).is_err());
+        fs::write(port.join("port.json"), r#"{"executable": "launcher.exe"}"#).unwrap();
+        assert!(game_folder(&port, &exe).unwrap_err().contains("launcher.exe"));
+        let game = s.data.join("games").join("Street Fighter IV");
+        fs::create_dir_all(&game).unwrap();
+        assert!(game_folder(&port, &exe).is_err(), "an empty folder is not the game");
+        fs::write(game.join("launcher.exe"), b"").unwrap();
+        assert_eq!(game_folder(&port, &exe), Ok(Some(game)));
+        let inside = port.join("Street Fighter IV");
+        fs::create_dir_all(&inside).unwrap();
+        fs::write(inside.join("launcher.exe"), b"").unwrap();
+        assert_eq!(game_folder(&port, &exe), Ok(Some(inside)));
         let _ = fs::remove_dir_all(&s.data);
     }
 
@@ -2276,7 +2363,7 @@ mod tests {
     }
 
     #[test]
-    fn global_wins_then_game_values_come_back() {
+    fn global_fills_in_then_game_values_come_back() {
         let dir = std::env::temp_dir().join(format!("pb-test-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let settings = dir.join("settings.ini");
@@ -2285,7 +2372,7 @@ mod tests {
         global.entry("video".into()).or_default().insert("fullscreen".into(), "1".into());
         global.entry("audio".into()).or_default().insert("volume".into(), "50".into());
         global.entry("input.p1".into()).or_default().insert("key.A".into(), "4".into());
-        apply_overrides(&settings, &global).unwrap();
+        apply_overrides(&settings, &global, &IniMap::new()).unwrap();
         let during = IniDoc::load(&settings).to_map();
         assert_eq!(during["video"]["fullscreen"], "1");
         assert_eq!(during["audio"]["volume"], "50");
@@ -2300,6 +2387,51 @@ mod tests {
         assert!(after.get("input.p1").map_or(true, |s| !s.contains_key("key.A")));
         assert!(!dir.join(RESTORE_FILE).exists());
         let _ = fs::remove_dir_all(dir);
+    }
+
+    /// What was chosen in a port wins over Settings, at every launch; what was not follows Settings.
+    #[test]
+    fn a_ports_own_settings_win() {
+        let dir = std::env::temp_dir().join(format!("pb-own-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let settings = dir.join("settings.ini");
+        // As a Type X port writes it: load state was chosen long ago (L3), the rest are the port's defaults.
+        fs::write(&settings, "[video]\nwindow_scale = 2\n\n[audio]\nvolume = 100\n\n[controller.states]\nsave = original\nload = 7\nmenu = 5\n").unwrap();
+        let defaults = port_defaults("typex", "typex");
+        let map = |save: &str| -> IniMap {
+            [("video", "window_scale", "4"), ("audio", "volume", "50"), ("controller.states", "save", save), ("controller.states", "load", "10")]
+                .into_iter().fold(IniMap::new(), |mut m, (s, k, v)| { m.entry(s.into()).or_default().insert(k.into(), v.into()); m })
+        };
+        let now = || {
+            let d = IniDoc::load(&settings);
+            [("video", "window_scale"), ("audio", "volume"), ("controller.states", "save"), ("controller.states", "load")].map(|(s, k)| d.get(s, k).unwrap())
+        };
+        apply_overrides(&settings, &map("9"), &defaults).unwrap();
+        assert_eq!(now(), ["4", "50", "9", "7"]);
+        // The player changes the save button to R3, and the volume back to what is the port's default.
+        let mut doc = IniDoc::load(&settings);
+        doc.set("controller.states", "save", "8");
+        doc.set("audio", "volume", "100");
+        doc.save(&settings).unwrap();
+        restore_overrides(&settings);
+        assert_eq!(now(), ["2", "100", "8", "7"]);
+        // The next launches keep both, also when Settings gets another value.
+        for save in ["9", "9", "3"] {
+            apply_overrides(&settings, &map(save), &defaults).unwrap();
+            assert_eq!(now(), ["4", "100", "8", "7"]);
+            restore_overrides(&settings);
+            assert_eq!(now(), ["2", "100", "8", "7"]);
+        }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn port_defaults_are_known() {
+        for (family, board, scale) in [("cps", "cps2", "3"), ("neogeo", "neogeo", "3"), ("pce", "pce", "3"), ("ajax", "ajax", "3"), ("typex", "typex", "2")] {
+            let d = port_defaults(family, board);
+            assert_eq!(d["video"]["window_scale"], scale, "{family}");
+            assert!(d["controller.states"].contains_key("save"), "{family}");
+        }
     }
 
     /// The whole launch path with machine-scoped settings, as `launch` runs it: a global.ini like the Settings page
@@ -2317,7 +2449,7 @@ mod tests {
         let settings = dir.join("settings.ini");
         fs::write(&settings, "[input.p1]\npad.A = button:0\npad.B = button:1\nkey.Select = 229\n\n[console]\nno_sprite_limit = 0\n").unwrap();
 
-        apply_overrides(&settings, &global_for(&global, "nes", "nes")).unwrap();
+        apply_overrides(&settings, &global_for(&global, "nes", "nes"), &IniMap::new()).unwrap();
         let during = IniDoc::load(&settings).to_map();
         assert_eq!(during["input.p1"]["pad.A"], "button:2", "the machine's scoped binding reaches the game");
         assert_eq!(during["input.p1"]["key.Select"], "56");

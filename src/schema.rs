@@ -62,6 +62,16 @@ impl Schema {
     pub fn family(&self, f: &str) -> &Family {
         self.families.get(f).unwrap_or_else(|| &self.families["_generic"])
     }
+    /// A game's settings as its panel lists them, with its port's own defaults.
+    pub fn game_cats(&self, family: &str, board: &str) -> Vec<Cat> {
+        let f = self.family(family);
+        let mut cats: Vec<Cat> = f.common.iter().cloned().map(|mut c| { c.scope.clear(); c }).collect();
+        cats.extend(f.boards.get(board).unwrap_or(&f.own).iter().cloned());
+        if family == "typex" { // its runner starts in a smaller window than the others
+            for r in cats.iter_mut().flat_map(|c| &mut c.rows).filter(|r| r.s == "video" && r.k == "window_scale") { r.def = "2".into(); }
+        }
+        cats
+    }
     pub fn key_name(&self, v: &str) -> String {
         let one = |v: &str| match v.trim().parse::<i64>().unwrap_or(0) {
             0 => "None".to_string(),

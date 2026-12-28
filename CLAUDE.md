@@ -4,7 +4,7 @@ PortBox is a launcher for the ports built by the recompiler projects beside it (
 capcomcps1/2/3recomp...), in pure Rust: eframe/egui with the glow (OpenGL) backend, no WebView2. README.md says what it does and how.
 It was made from the Tauri PortBox (`..\portbox`); the two share file formats, not data.
 
-- `src/core.rs` — what it does, with no window in it: scanning, the global settings layer (applied at launch, taken back at exit),
+- `src/core.rs` — what it does, with no window in it: scanning, the global settings layer (applied at launch where a port has no setting of its own, taken back at exit),
   starting games, export/import, and its tests. `src/machines.rs` — which machine a `*Port.exe` is for, where a port's program is
   (both layouts), finding games under a folder. `src/meta.rs` — titles and metadata from `meta/meta.json`. `src/ini.rs` —
   settings.ini editing that keeps comments. `src/search.rs` — matching what is typed in the search box. `src/origin.rs` — a PC game's original platform.

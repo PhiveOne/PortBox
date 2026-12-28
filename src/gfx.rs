@@ -246,13 +246,10 @@ pub struct W<'a> {
     pub ui: &'a mut Ui,
     pub p: Painter,
     pub t: Theme,
-    /// Shown, but not to be changed.
-    pub locked: bool,
 }
 impl<'a> W<'a> {
-    pub fn new(ui: &'a mut Ui, t: Theme) -> W<'a> { let p = ui.painter().clone(); W { ui, p, t, locked: false } }
+    pub fn new(ui: &'a mut Ui, t: Theme) -> W<'a> { let p = ui.painter().clone(); W { ui, p, t } }
     fn hit(&mut self, r: Rect, id: Id) -> Response {
-        if self.locked { return self.ui.interact(r, id, Sense::hover()) }
         self.ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand)
     }
 
@@ -299,7 +296,7 @@ impl<'a> W<'a> {
     }
     /// A slider over 0..=1; gives the new place while it is dragged, and whether it was let go there.
     pub fn slider(&mut self, r: Rect, id: Id, v: f32) -> Option<(f32, bool)> {
-        let q = self.ui.interact(r, id, if self.locked { Sense::hover() } else { Sense::click_and_drag() }).on_hover_cursor(CursorIcon::PointingHand);
+        let q = self.ui.interact(r, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
         let (x0, x1) = (r.left() + 8.0, r.right() - 8.0);
         let done = q.clicked() || q.drag_stopped();
         let at = q.interact_pointer_pos().or_else(|| done.then(|| self.ui.ctx().pointer_latest_pos()).flatten());
@@ -314,7 +311,7 @@ impl<'a> W<'a> {
     }
     pub fn bind(&mut self, r: Rect, id: Id, label: &str) -> bool {
         let q = self.hit(r, id);
-        self.p.rect(r, 6, self.t.panel2, Stroke::new(1.0, if q.hovered() && !self.locked { self.t.accent } else { self.t.line }), StrokeKind::Inside);
+        self.p.rect(r, 6, self.t.panel2, Stroke::new(1.0, if q.hovered() { self.t.accent } else { self.t.line }), StrokeKind::Inside);
         text(&self.p, r.center(), Align2::CENTER_CENTER, label, UI, 13.0, 0.0, self.t.text, r.width() - 16.0);
         q.clicked()
     }
@@ -322,7 +319,7 @@ impl<'a> W<'a> {
         let t = self.t;
         let q = self.hit(r, id);
         let open = Popup::is_id_open(self.ui.ctx(), id.with("pop"));
-        let line = if open { t.accent } else if q.hovered() && !self.locked { t.raise4 } else { t.line };
+        let line = if open { t.accent } else if q.hovered() { t.raise4 } else { t.line };
         self.p.rect(r, 6, t.panel, Stroke::new(1.0, line), StrokeKind::Inside);
         let label = opts.iter().find(|o| o.0 == value).map_or(value, |o| o.1.as_str());
         text(&self.p, pos2(r.left() + 11.0, r.center().y), Align2::LEFT_CENTER, label, UI, 13.0, 0.0, t.text, r.width() - 40.0);

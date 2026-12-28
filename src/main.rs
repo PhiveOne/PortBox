@@ -153,6 +153,9 @@ pub struct App {
     pub drawer_open: bool,
     pub drawer_top: bool,
     pub drawer_cfg: IniMap,
+    /// The settings chosen for the open game over the global ones, and its port's defaults.
+    pub drawer_own: IniMap,
+    pub drawer_def: IniMap,
     pub drawer_cat: String,
     pub form: [String; 5],
     pub new_tab: Option<String>,
@@ -207,7 +210,7 @@ impl App {
             schema: schema::Schema::load().into(), pics: Pics::new(ctx), acts: vec![], view: String::new(), prefs: BTreeMap::new(), rest: BTreeMap::new(),
             saved_prefs: String::new(), saved_folded: HashSet::new(), search: String::new(), hay: vec![], picked: None, bulk: None, tile: 280.0, focus: None, reveal: false, to_top: false,
             tiles: vec![], starting: None, tab_drag: None, set_tab: "all".into(), shown_tab: String::new(), nav_shut: false, folded: HashSet::new(), jump: None, cards: vec![],
-            card_now: String::new(), drawer: None, drawer_open: false, drawer_top: false, drawer_cfg: IniMap::new(), drawer_cat: "display".into(),
+            card_now: String::new(), drawer: None, drawer_open: false, drawer_top: false, drawer_cfg: IniMap::new(), drawer_own: IniMap::new(), drawer_def: IniMap::new(), drawer_cat: "display".into(),
             form: Default::default(), new_tab: None, capture: None, confirm: None, toast: None, pads: pads::start(wake), pad_held: BTreeMap::new(), pad_mute: true,
         };
         a.style(ctx);
@@ -386,6 +389,8 @@ impl App {
             Act::Drawer(i) => {
                 let g = self.lib.games[i].clone();
                 self.drawer_cfg = match crate::core::get_game_settings(&self.state, g.id.clone()) { Ok(c) => c, Err(e) => { self.say(ctx, e, true); IniMap::new() } };
+                self.drawer_own = crate::core::get_own_settings(&self.state, &g.id);
+                self.drawer_def = crate::core::port_defaults(&g.family, &g.board);
                 self.fill_form(&g);
                 (self.drawer, self.drawer_open, self.drawer_top, self.new_tab) = (Some(i), true, true, None);
                 ctx.memory_mut(|m| if let Some(f) = m.focused() { m.surrender_focus(f) });

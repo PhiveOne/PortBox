@@ -81,7 +81,17 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Next:** try two games started at once, and a game started while the *Group by* list is open. Look for something left lying over the
   library (an `Area`, or a list egui still counts as open).
 
-### 8. Small ones
+### 8. A copied Type X port was given its own folder as the game's: fixed, to be confirmed
+
+- **Symptom:** Street Fighter IV, dropped on the window on the new computer, does not start; its log says it cannot open `game.exe`.
+- **Found:** `game_folder` in `core.rs` took the first folder with the game folder's name, and this port has that name itself. The game's
+  program is `launcher.exe`; the port names `game.exe` when it finds neither. Also Super Street Fighter IV Arcade Edition, Contra -
+  Evolution Revolution, Crimzon Clover, Deathsmiles II and Otomedius. Only where `game.path` is wrong, so not on the computer that made them.
+- **Fixed 27 Dec 2026:** the folder must hold the program `port.json` names. If there is none, the message says which folder to copy.
+- **Checked:** the test `a_copied_type_x_port_finds_its_game`; not on the second computer.
+- **Next:** move to Resolved once it starts there.
+
+### 9. Small ones
 
 - **An empty section stays in settings.ini.** When a launch adds a section the port did not have (`[controller.states]`),
   its keys are taken out again at exit but the `[section]` line stays. Harmless. `IniDoc::remove` could drop a section it
@@ -118,6 +128,12 @@ to Resolved, or open an entry, once tried.
 
 ## Resolved
 
+- **Settings changed in a game were lost at its next launch**, such as save and load state moved off LB and RB in a game that plays with
+  them: Settings won over every game's own, and `apply_overrides` wrote the global value at each launch. Changed 27 Dec 2026, at the
+  owner's request: a port's own setting wins (`port_wins`). A port writes all its settings, so its own are those that are not its default,
+  and those changed in its menu or panel (`settings.launcher-own.json`). Confirmed by the user in the running program: buttons set in a
+  port persist across launches. Watch for a default that `assets/schema.json` has wrong: it counts as the port's own and hides the global
+  one. The Type X ports' window scale was one (2, not 3).
 - **Games copied to another computer were still looked for at their old path**, also after they were dropped on the window. A PC game's tile
   is its program's full path: dropping the `.exe` added a second tile, and dropping its folder was refused. A Type X port reads its game
   folder's full path from `b\Release\game.path`. Fixed 27 Dec 2026: `add_path` / `add_pc` give a missing PC game its new place

@@ -128,14 +128,17 @@ A PC game has only the first two.
 
 ## Settings
 
-A setting set here **wins over every game's own**; one left on *Game setting* lets each game use its own. *Global*
+A setting set here is used by every game that **has not its own**: one changed in a game's ESC menu, or in its panel in the library,
+wins there, and so does one that is not the port's default. The panel says which is which and can put a setting back to the one here.
+One left on *Game setting* lets each game use its own. *Global*
 (display, audio, hotkeys, rewind, menu) reaches every port; each platform's own (its players' keys and buttons, rapid fire,
 its options — Neo Geo region and system (AES/MVS), NES overscan, CPS-2/CPS-3 board) reaches only that platform's ports, or one board's.
 
 `data\global.ini` holds them: plain sections for every platform, `[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for
 one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
 in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
-setting in the game's ESC menu meanwhile. A crash's restore file is settled at the next start. The ports need no rebuild.
+setting in the game's ESC menu meanwhile: that stays the game's own, at its next launches too (noted in
+`settings.launcher-own.json`). A crash's restore file is settled at the next start. The ports need no rebuild.
 
 ## Import / Export
 
