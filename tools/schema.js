@@ -84,7 +84,8 @@ const MACHINES = {
         opts: [['0', 'Japan'], ['1', 'USA'], ['2', 'Europe']] },
       { s: 'dips', k: 'system', label: 'System', hint: 'Arcade has coins and credits: Select inserts a coin. Cartridge games only', type: 'select', def: '0',
         opts: [['0', 'Home (AES)'], ['1', 'Arcade (MVS)']] },
-      { s: 'video', k: 'full_width', label: 'Show all 320 columns', hint: 'Off shows the middle 304, as a monitor does', ...onOff, def: '0' },
+      { s: 'video', k: 'full_width', label: 'Picture width', hint: 'Columns shown; 288 is for games that leave bars at the sides', type: 'select', def: '0',
+        opts: [['0', '304, as a monitor'], ['1', '320, all'], ['2', '288, no edges']] },
     ] }],
   },
   nes: {
@@ -128,12 +129,12 @@ const MACHINES = {
     extra: [
       { id: 'cps1', title: 'CPS-1 Board', scope: 'cps1', rows: [
         { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
-          opts: [['0', 'None'], ['1', 'Clockwise 90°'], ['2', '180°'], ['3', 'Counter-clockwise 90°']] },
+          opts: [['0', 'None'], ['1', 'Clockwise'], ['2', 'Upside down'], ['3', 'Counter-clockwise']] },
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter II fights and Strider\'s stages shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
       ] },
       { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
         { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
-          opts: [['0', 'None'], ['1', 'Clockwise 90°'], ['2', '180°'], ['3', 'Counter-clockwise 90°']] },
+          opts: [['0', 'None'], ['1', 'Clockwise'], ['2', 'Upside down'], ['3', 'Counter-clockwise']] },
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'CPS-2 fighting games: fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
         { s: 'board', k: 'no_spinners', label: 'No spinners', hint: 'Eco Fighters only', ...onOff, def: '0' },
@@ -182,13 +183,13 @@ MACHINES.pce = {
   },
   extra: [
     { id: 'pce-display', title: 'PC Engine Display & Menu', rows: [
-      { s: 'video', k: 'display_mode', label: 'Picture shape', type: 'select', def: '0',
+      { s: 'video', k: 'display_mode', label: 'Aspect ratio', type: 'select', def: '0',
         opts: [['0', 'Integer scaling'], ['1', 'Square pixels'], ['2', '4:3'], ['3', '16:9']] },
       { s: 'video', k: 'shader', label: 'Shader', type: 'select', def: '0',
         opts: [['0', 'Off'], ['1', 'Sharp'], ['2', 'CRT'], ['3', 'Smooth'], ['4', 'LCD'], ['5', 'Monochrome'], ['6', 'CRT with mask']] },
       { s: 'menu', k: 'game_dimming', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
       { s: 'rapid_fire', k: 'presses_per_second', label: 'Rapid fire rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' },
-      { s: 'rewind', k: 'enabled', label: 'Rewind (F8)', ...onOff, def: '1' },
+      { s: 'rewind', k: 'enabled', label: 'Rewind on', hint: 'F8 opens it', ...onOff, def: '1' },
     ] },
   ],
 };
@@ -213,7 +214,7 @@ function playerRows(def, n, sub) {
   const pad = (sub && def.padBy && def.padBy[sub]) || def.pad;
   const rows = [
     { s, k: 'device', label: 'Input device', type: 'select', def: '3',
-      opts: [['0', 'None'], ['1', 'Keyboard'], ['2', 'Controller'], ['3', 'Keyboard and controller']] },
+      opts: [['0', 'None'], ['1', 'Keyboard'], ['2', 'Controller'], ['3', 'Both']] },
     { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: '25' },
     { heading: 'Keyboard' },
   ];
@@ -242,11 +243,11 @@ const COMMON = [
     { s: 'video', k: 'fullscreen', label: 'Screen mode', type: 'select', def: '0',
       opts: [['0', 'Windowed'], ['1', 'Borderless fullscreen'], ['2', 'Exclusive fullscreen']] },
     { s: 'video', k: 'window_scale', label: 'Window scale', type: 'range', min: 1, max: 8, step: 1, unit: '×', def: '3' },
-    { s: 'video', k: 'aspect', label: 'Aspect ratio', type: 'select', def: '0', opts: [['0', 'Television 4:3'], ['1', 'Square pixels']] },
+    { s: 'video', k: 'aspect', label: 'Aspect ratio', type: 'select', def: '0', opts: [['0', 'Original'], ['1', 'Square pixels']] },
     { s: 'video', k: 'integer_scale', label: 'Integer scaling', ...onOff, def: '0' },
     { s: 'video', k: 'pacing_mode', label: 'Frame pacing', type: 'select', def: 'vrr',
       opts: [['vrr', 'VRR (G-Sync / FreeSync)'], ['vsync', 'VSync (locked to display)'], ['timer', 'Timer (no vsync)']] },
-    { s: 'video', k: 'perf_overlay', label: 'Performance overlay (F10)', ...onOff, def: '0' },
+    { s: 'video', k: 'perf_overlay', label: 'Performance overlay', hint: 'F10 in the game', ...onOff, def: '0' },
     { s: 'video', k: 'perf_overlay_position', label: 'Overlay position', type: 'select', def: '0',
       opts: [['0', 'Top left'], ['1', 'Top right'], ['2', 'Bottom left'], ['3', 'Bottom right']] },
   ] },
@@ -258,10 +259,10 @@ const COMMON = [
   { id: 'hotkeys', title: 'Hotkeys & States', rows: [
     { s: 'controller.states', k: 'enabled', label: 'Controller state shortcuts', ...onOff, def: '1' },
     { s: 'controller.states', k: 'activation', label: 'Save / load buttons', type: 'select', def: 'direct',
-      opts: [['direct', 'Save / load the slot'], ['selector', 'Open the state browser']] },
+      opts: [['direct', 'Use the slot'], ['selector', 'Open browser']] },
     { s: 'controller.states', k: 'load_hold', label: 'Hold to load', hint: '0 loads at once', type: 'range', min: 0, max: 10, step: 0.25, unit: ' s', def: '1.50', decimals: 2 },
     { divider: true },
-    ...hotkey('menu', 'ESC menu', 41, '5'),
+    ...hotkey('menu', 'Esc menu', 41, '5'),
     { divider: true },
     ...hotkey('save', 'Save state', 0, 'original'),
     { divider: true },
@@ -276,15 +277,15 @@ const COMMON = [
     ...hotkey('fullscreen', 'Fullscreen', 68, 'none'),
   ] },
   { id: 'rewind', title: 'Rewind', rows: [
-    { s: 'rewind', k: 'enabled', label: 'Rewind (F8)', ...onOff, def: '1' },
+    { s: 'rewind', k: 'enabled', label: 'Rewind on', hint: 'F8 opens it', ...onOff, def: '1' },
     { s: 'rewind', k: 'depth', label: 'Snapshots kept', type: 'range', min: 4, max: 240, step: 1, def: '60' },
-    { s: 'rewind', k: 'interval', label: 'Frames between snapshots', type: 'range', min: 1, max: 60, step: 1, def: '6' },
+    { s: 'rewind', k: 'interval', label: 'Snapshot interval', type: 'range', min: 1, max: 60, step: 1, unit: ' frames', def: '6' },
   ] },
   { id: 'menu', title: 'In-Game Menu & Cheats', rows: [
     { s: 'menu', k: 'dim', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
     { s: 'menu', k: 'opacity', label: 'Menu opacity', type: 'range', min: 30, max: 100, step: 1, unit: '%', def: '75' },
     { s: 'menu', k: 'mouse_hide', label: 'Hide mouse in fullscreen after', type: 'range', min: 1, max: 10, step: 1, unit: ' s', def: '8' },
-    { s: 'menu', k: 'cheats', label: 'Cheats', ...onOff, def: '0' },
+    { s: 'menu', k: 'cheats', label: 'Cheats on', ...onOff, def: '0' },
   ] },
 ];
 
