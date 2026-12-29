@@ -511,6 +511,8 @@ impl App {
         btns.extend([("image", None, "Title screen…", 0), ("platform", None, "Category…", 0)]);
         btns.push(if pc { ("several", None, "Edit several…", 0) } else { ("edit", None, "Edit details…", 0) });
         btns.push(("remove", None, "Remove from PortBox", 2));
+        // Only a port: what folder is a PC game's, PortBox does not know.
+        if !pc && !g.running { btns.push(("delete", None, "Delete files…", 2)); }
         let start = ui.cursor().min;
         let mut at = start;
         for (id, ic, l, k) in btns {
@@ -525,7 +527,7 @@ impl App {
                     "folder" => self.acts.push(Act::OpenGame(gi)), "log" => self.acts.push(Act::OpenLog(g.id.clone())), "image" => self.acts.push(Act::PickImage(gi)),
                     "edit" => self.acts.push(Act::EditOne(gi)),
                     "several" => { self.picked = None; self.acts.push(Act::Pick(gi)) }
-                    "remove" => self.acts.push(Act::AskRemove(gi)), _ => {}
+                    "remove" => self.acts.push(Act::AskRemove(gi)), "delete" => self.acts.push(Act::AskDelete(gi)), _ => {}
                 }
             }
         }

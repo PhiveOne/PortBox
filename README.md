@@ -64,6 +64,12 @@ import here.
   ports folder is then listed in Settings › Ports & Games › *Removed from PortBox*, with *Restore*; a PC game or a
   game added on its own is simply forgotten (add it again to bring it back). Adding a ports folder again also brings
   back the removed games in it. Several at once: pick them with the pencil, then *Remove from PortBox* in the bar below.
+- **Deleting a port's files:** its ⚙ panel › *Delete files…* puts the port's whole folder, with the saves and settings in
+  it, in Windows' Recycle Bin, after asking. Restore the folder there and *Refresh* (a port added on its own: add it again) to
+  have it back, with its play time and favorite. Where the Recycle Bin cannot take it, Windows asks before deleting it for
+  good. Not for PC games, whose folder PortBox does not know, nor for a running port, or a folder that holds another game, a
+  ports folder or a project (`.git`). A Type X port's separate game folder stays. Several at once: pick them with the pencil,
+  then *Delete files…* in the bar below; PC games and running ports among them stay.
 - **Moving a game to another category:** its ⚙ panel › *Category…* shows it under another one, PC Ports, or a
   new one you name (*New category…*); *Back to <category>* undoes it. Several at once: pick them with the pencil, *Edit…*, and choose the
   *Category* from its list, or type a new one (*Original Platform* is only what their tiles say). The game keeps its platform's settings, global

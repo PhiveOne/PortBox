@@ -41,7 +41,7 @@ pub enum Act {
     View(String), Play(usize), Fav(usize), Drawer(usize), CloseDrawer, Rescan,
     AddFolder, AddExe, OpenData, OpenPath(String), OpenGame(usize),
     PickImage(usize), Move { id: String, tab: String, name: Option<String> },
-    AskRemove(usize), Remove(String, String), AskRemovePicked, RemovePicked(HashSet<String>), RemovePath(String), RemovePc(String), Restore(String),
+    AskRemove(usize), Remove(String, String), AskDelete(usize), Delete { id: String, title: String, dir: String }, AskDeletePicked, DeletePicked(Vec<(String, String)>), AskRemovePicked, RemovePicked(HashSet<String>), RemovePath(String), RemovePc(String), Restore(String),
     SaveTabs, Theme(String), PlayOpacity(u8), Export, AskImport, Import, AskClear, Clear, SavePc(usize), Detect(String),
     PickOne, AskClose(usize), CloseGame(String, String), OpenLog(String), AskBack(String), GoBack(String),
     /// Undo: put these settings back where nothing has been set since; put games' details back.
@@ -57,7 +57,7 @@ pub enum Msg {
 }
 type Job = Box<dyn FnOnce(&Desk) + Send>;
 /// What a job works with.
-pub struct Desk { pub state: Arc<AppState>, out: mpsc::Sender<Msg>, ctx: Context }
+pub struct Desk { pub state: Arc<AppState>, out: mpsc::Sender<Msg>, ctx: Context, window: isize }
 impl Desk {
     fn send(&self, m: Msg) { let _ = self.out.send(m); self.ctx.request_repaint(); }
     fn say(&self, s: impl Into<String>) { self.send(Msg::Say(s.into(), false)) }
@@ -211,7 +211,7 @@ impl App {
             })
         };
         let (tx, jobs) = mpsc::channel::<Job>();
-        let desk = Desk { state: state.clone(), out, ctx: ctx.clone() };
+        let desk = Desk { state: state.clone(), out, ctx: ctx.clone(), window };
         let thread = std::thread::spawn(move || for job in jobs { job(&desk) });
         let wake = { let c = ctx.clone(); move || c.request_repaint() };
         keys::install(wake.clone());
@@ -447,6 +447,54 @@ impl App {
             Act::Remove(id, title) => {
                 self.drawer_open = false;
                 self.job(move |d| if d.ok(crate::core::remove_game(&d.state, id)).is_some() { d.scan(); d.say(format!("Removed {title} from PortBox. Nothing was deleted.")); });
+            }
+            Act::AskDelete(i) => {
+                let g = &self.lib.games[i];
+                self.confirm = Some(Confirm { title: format!("Delete {}'s files?", g.title),
+                    text: format!("This whole folder goes to the Recycle Bin, with any saves, save states and settings in it: {}", g.dir), yes: "Delete files",
+                    act: Act::Delete { id: g.id.clone(), title: g.title.clone(), dir: g.dir.clone() } });
+            }
+            Act::Delete { id, title, dir } => {
+                self.drawer_open = false;
+                self.job(move |d| {
+                    let done = d.ok(crate::core::delete_port(&d.state, &id, &dir, |p| crate::core::recycle(p, d.window))).is_some();
+                    d.scan();
+                    if done { d.say(format!("Deleted {title}. Its folder is no longer on the disk.")); }
+                });
+            }
+            Act::AskDeletePicked => {
+                let Some(p) = &self.picked else { return };
+                let all: Vec<usize> = (0..self.lib.games.len()).filter(|i| p.contains(&self.lib.games[*i].id)).collect();
+                // Only ports, as in a game's panel, and none that runs.
+                let gs: Vec<usize> = all.iter().copied().filter(|i| { let g = &self.lib.games[*i]; g.family != "pc" && !g.running }).collect();
+                let stay = all.len() - gs.len();
+                match gs[..] {
+                    [] => self.say(ctx, "Only ports that are not running can be deleted. Nothing was deleted.", true),
+                    [i] if stay == 0 => self.acts.push(Act::AskDelete(i)),
+                    _ => {
+                        const NAMED: usize = 10;
+                        let mut names: Vec<&str> = gs.iter().take(NAMED).map(|i| self.lib.games[*i].title.as_str()).collect();
+                        let more = format!("and {} more", gs.len().saturating_sub(NAMED));
+                        if gs.len() > NAMED { names.push(&more) }
+                        let but = if stay == 0 { String::new() } else { format!("\n\nNot deleted: {stay} picked that {} a PC game or running.", if stay == 1 { "is" } else { "are" }) };
+                        self.confirm = Some(Confirm { title: format!("Delete the files of {} port{}?", gs.len(), if gs.len() == 1 { "" } else { "s" }),
+                            text: format!("Their whole folders go to the Recycle Bin, with any saves, save states and settings in them:\n{}{but}", names.join("\n")), yes: "Delete files",
+                            act: Act::DeletePicked(gs.iter().map(|i| { let g = &self.lib.games[*i]; (g.id.clone(), g.dir.clone()) }).collect()) });
+                    }
+                }
+            }
+            Act::DeletePicked(ports) => {
+                self.picked = None;
+                self.job(move |d| {
+                    let (gone, kept) = crate::core::delete_ports(&d.state, &ports, |p| crate::core::recycle(p, d.window));
+                    d.scan();
+                    let n = |n: usize| format!("{n} port{}", if n == 1 { "" } else { "s" });
+                    match &kept[..] {
+                        [] => d.say(format!("Deleted {}. Their folders are no longer on the disk.", n(gone))),
+                        [why] => d.send(Msg::Say(format!("Deleted {}. {why}", n(gone)), true)),
+                        [why, ..] => d.send(Msg::Say(format!("Deleted {}; {} stayed. The first: {why}", n(gone), n(kept.len())), true)),
+                    }
+                });
             }
             Act::AskRemovePicked => {
                 let Some(p) = &self.picked else { return };
@@ -841,7 +889,7 @@ impl App {
                 p.rect(b, 8, t.panel, Stroke::new(1.0, t.raise3b), StrokeKind::Inside);
                 text(&p, b.min + vec2(24.0, 34.0), Align2::LEFT_CENTER, &c.title, HEAD, 18.0, 0.3, t.text, 452.0);
                 para(&p, b.min + vec2(24.0, 56.0), &c.text, 14.0, t.text2, t.text, 452.0);
-                let danger = matches!(c.act, Act::Remove(..) | Act::RemovePicked(..) | Act::Clear | Act::CloseGame(..));
+                let danger = matches!(c.act, Act::Remove(..) | Act::RemovePicked(..) | Act::Delete { .. } | Act::DeletePicked(..) | Act::Clear | Act::CloseGame(..));
                 let (yes, w) = W::new(ui, t).btn(pos2(b.left() + 24.0, b.bottom() - 58.0), 36.0, layer.id.with("yes"), None, c.yes, if danger { 2 } else { 1 });
                 let (no, _) = W::new(ui, t).btn(pos2(b.left() + 34.0 + w, b.bottom() - 58.0), 36.0, layer.id.with("no"), None, "Cancel", 0);
                 if yes.clicked() { pick = Some(true) } else if no.clicked() || veil.clicked() && !q.contains_pointer() { pick = Some(false) }

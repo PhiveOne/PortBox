@@ -203,7 +203,7 @@ impl App {
         let s = match n { 0 => "Click the games to edit".to_string(), 1 => "1 game picked".into(), n => format!("{n} games picked") };
         text(ui.painter(), b.left_center() + vec2(36.0, 0.0), Align2::LEFT_CENTER, &s, UI, 14.0, 0.0, t.text, 400.0);
         let mut x = b.right() - 36.0;
-        for (label, kind, act) in [("Done", 0, Act::PickEnd), ("Select all", 0, Act::PickAll), ("Remove from PortBox", 2, Act::AskRemovePicked), ("Edit…", 1, Act::EditPicked)] {
+        for (label, kind, act) in [("Done", 0, Act::PickEnd), ("Select all", 0, Act::PickAll), ("Remove from PortBox", 2, Act::AskRemovePicked), ("Delete files…", 2, Act::AskDeletePicked), ("Edit…", 1, Act::EditPicked)] {
             if n == 0 && kind != 0 { continue }
             let w = crate::settings::btn_width(ui, label, 36.0) + if kind == 1 { 12.0 } else { 0.0 };
             x -= w;

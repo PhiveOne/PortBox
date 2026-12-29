@@ -1312,6 +1312,102 @@ pub fn remove_games(state: &AppState, ids: &HashSet<String>) -> Result<(usize, u
     Ok((gone, stayed))
 }
 
+/// Why a port's folder may not be deleted, if so: it must be that port's alone, nothing else PortBox knows of (or is) in it.
+fn keep_folder(state: &AppState, cfg: &Config, g: &Game, home: &Path) -> Option<String> {
+    let parts = |p: &Path| -> Vec<String> {
+        std::path::absolute(p).unwrap_or_else(|_| p.to_path_buf()).components().map(|c| c.as_os_str().to_string_lossy().to_lowercase()).collect()
+    };
+    let dir = Path::new(&g.dir);
+    let own = parts(dir);
+    let holds = |p: &Path| parts(p).starts_with(&own);
+    let no = |why: &str| Some(format!("{} was not deleted: {why}.", g.dir));
+    if g.family == "pc" {
+        return no("PortBox does not know which folder is a PC game's");
+    }
+    if !dir.is_absolute() || dir.parent().is_none() || !dir.is_dir() || port_exe(dir).is_none() {
+        return no("there is no port in it");
+    }
+    if fs::symlink_metadata(dir).map_or(true, |m| m.file_type().is_symlink()) {
+        return no("it is a link to another folder");
+    }
+    if dir.join(".git").exists() {
+        return no("it is a project, not only a port");
+    }
+    if holds(home) || holds(&state.data) {
+        return no("PortBox itself is in it");
+    }
+    if cfg.ports_dirs.iter().any(|p| holds(Path::new(p))) {
+        return no("it is, or holds, one of the ports folders");
+    }
+    let others = state.games.lock().unwrap().values().any(|o| o.id != g.id && holds(&o.exe));
+    if others || cfg.games.iter().any(|p| parts(Path::new(p)) != own && holds(Path::new(p))) || cfg.pc_games.iter().any(|p| holds(Path::new(&p.exe))) {
+        return no("another game is in it");
+    }
+    None
+}
+
+/// Delete a port's folder, which `recycle` puts in the Recycle Bin, and forget the port. `dir` is the folder the player was
+/// asked about. Its play time, favorite and details stay in PortBox, for when the folder is put back.
+pub fn delete_port(state: &AppState, id: &str, dir: &str, recycle: impl FnOnce(&Path) -> Result<(), String>) -> Result<(), String> {
+    let mut cfg = state.config()?;
+    let g = state.game(id)?;
+    if g.dir != dir {
+        return Err(format!("{} was not deleted: its folder has changed. Try again.", g.title));
+    }
+    if let Some(why) = keep_folder(state, &cfg, &g, &home_dir()) {
+        return Err(why);
+    }
+    // Counted as running meanwhile, so it cannot be started while its files go.
+    if !state.running.lock().unwrap().insert(id.to_string()) {
+        return Err(format!("{} is running: delete it after it quits.", g.title));
+    }
+    let done = if in_use(&g.exe) {
+        Err(format!("{} is running, though not from this window. Quit it first.", g.title))
+    } else {
+        recycle(Path::new(dir))
+    };
+    state.running.lock().unwrap().remove(id);
+    done?;
+    if g.added {
+        cfg.games.retain(|p| !p.eq_ignore_ascii_case(dir));
+        state.save_config(&cfg).map_err(|e| format!("The folder was deleted, but PortBox's list could not be saved: {e}"))?;
+    }
+    Ok(())
+}
+
+/// delete_port for several (id, folder), each checked on its own: one that cannot go stays, and the others still go.
+/// Returns how many were deleted, and why the rest were not.
+pub fn delete_ports(state: &AppState, ports: &[(String, String)], recycle: impl Fn(&Path) -> Result<(), String>) -> (usize, Vec<String>) {
+    let kept: Vec<String> = ports.iter().filter_map(|(id, dir)| delete_port(state, id, dir, &recycle).err()).collect();
+    (ports.len() - kept.len(), kept)
+}
+
+/// Put a folder in Windows' Recycle Bin. Where it cannot go there (too large, a drive without one), Windows itself asks
+/// whether to delete it for good; `window` is the one that question belongs to.
+#[cfg(windows)]
+pub fn recycle(dir: &Path, window: isize) -> Result<(), String> {
+    use std::os::windows::ffi::OsStrExt;
+    use windows_sys::Win32::UI::Shell::{SHFileOperationW, FOF_ALLOWUNDO, FOF_NOCONFIRMATION, FOF_NOERRORUI, FOF_NO_CONNECTED_ELEMENTS, FOF_SILENT, FOF_WANTNUKEWARNING, FO_DELETE, SHFILEOPSTRUCTW};
+    let full = std::path::absolute(dir).map_err(|e| e.to_string())?;
+    // A list of paths, ended by an empty one.
+    let from: Vec<u16> = full.as_os_str().encode_wide().chain([0, 0]).collect();
+    let mut op: SHFILEOPSTRUCTW = unsafe { std::mem::zeroed() };
+    op.hwnd = window as _;
+    op.wFunc = FO_DELETE;
+    op.pFrom = from.as_ptr();
+    op.fFlags = (FOF_ALLOWUNDO | FOF_NOCONFIRMATION | FOF_WANTNUKEWARNING | FOF_NOERRORUI | FOF_SILENT | FOF_NO_CONNECTED_ELEMENTS) as u16;
+    let code = unsafe { SHFileOperationW(&mut op) };
+    if code == 0 && op.fAnyOperationsAborted == 0 && !full.exists() {
+        return Ok(());
+    }
+    Err(if op.fAnyOperationsAborted != 0 { format!("{} was not deleted, or not all of it: it was cancelled.", full.display()) }
+        else { format!("{} could not be deleted, or not all of it (Windows' error {code}). A file in it may be open in another program.", full.display()) })
+}
+#[cfg(not(windows))]
+pub fn recycle(_: &Path, _: isize) -> Result<(), String> {
+    Err("Deleting a port needs Windows' Recycle Bin.".into())
+}
+
 /// Show a game under another tab (`tab`: a tab's id, or its own machine's to put it back). `name` names a new tab
 /// ("New platform…"); its id is made from the name.
 pub fn set_platform(state: &AppState, id: String, tab: String, name: Option<String>) -> Result<String, String> {
@@ -2121,6 +2217,101 @@ mod tests {
         assert!(cfg.games.is_empty() && cfg.removed_games.len() == 1);
         assert!(found.join("BlktigerPort.exe").exists() && added.join("BlktigerPort.exe").exists());
         assert!(remove_game(&s, id("b")).is_err() && remove_game(&s, id("c")).is_ok());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// A deleted port's folder goes and is forgotten; nothing else goes with it, and a folder that is more than a port stays.
+    #[test]
+    fn deleting_ports() {
+        let s = test_state("delete");
+        let port = |at: &str| {
+            // Joined part by part, for the separators a scan gives.
+            let dir = at.split('/').fold(s.data.clone(), |d, part| d.join(part));
+            fs::create_dir_all(dir.join("Release")).unwrap();
+            fs::write(dir.join("Release").join("NesPort.exe"), b"").unwrap();
+            dir.to_string_lossy().into_owned()
+        };
+        let (found, twin, added) = (port("ports/Game"), port("ports/Game 2"), port("own/Added"));
+        let (outer, inner, project, root) = (port("own/Outer"), port("own/Outer/more/Inner"), port("own/Project"), port("root"));
+        fs::create_dir_all(Path::new(&project).join(".git")).unwrap();
+        let pc = PcGame { exe: s.data.join("pc").join("x.exe").to_string_lossy().into_owned(), ..Default::default() };
+        s.save_config(&Config { ports_dirs: vec![s.data.join("ports").to_string_lossy().into_owned(), root.clone()],
+            games: vec![added.clone(), outer.clone(), inner.clone(), project.clone()], pc_games: vec![pc], ..Default::default() }).unwrap();
+        let id = |dir: &str| library(&s).unwrap().games.into_iter().find(|g| g.dir == dir).unwrap().id;
+        let rm = |d: &Path| fs::remove_dir_all(d).map_err(|e| e.to_string());
+        let never = |_: &Path| -> Result<(), String> { panic!("must not be deleted") };
+
+        for (dir, why) in [(&outer, "another game"), (&project, "a project"), (&root, "ports folders")] {
+            let e = delete_port(&s, &id(dir), dir, never).unwrap_err();
+            assert!(e.contains(why), "{e}");
+        }
+        let pc = library(&s).unwrap().games.into_iter().find(|g| g.family == "pc").unwrap();
+        assert!(delete_port(&s, &pc.id, &pc.dir, never).is_err());
+        assert!(delete_port(&s, &id(&found), &twin, never).is_err(), "not the folder asked about");
+        let running = id(&found); // before the lock, which reading the library takes too
+        s.running.lock().unwrap().insert(running.clone());
+        assert!(delete_port(&s, &id(&found), &found, never).unwrap_err().contains("is running"));
+        assert!(s.running.lock().unwrap().remove(&running), "still running");
+
+        // One that fails stays in the library, and can be started again.
+        assert!(delete_port(&s, &id(&added), &added, |_| Err("no".into())).is_err());
+        assert!(s.config().unwrap().games.contains(&added) && s.running.lock().unwrap().is_empty());
+
+        delete_port(&s, &id(&added), &added, rm).unwrap();
+        delete_port(&s, &id(&found), &found, rm).unwrap();
+        assert!(!Path::new(&added).exists() && !Path::new(&found).exists() && Path::new(&twin).exists());
+        let cfg = s.config().unwrap();
+        assert!(!cfg.games.contains(&added) && cfg.games.len() == 3 && cfg.removed_games.is_empty());
+        // Put back, a port of a ports folder is found again.
+        assert!(!library(&s).unwrap().games.iter().any(|g| g.dir == found));
+        port("ports/Game");
+        assert!(library(&s).unwrap().games.iter().any(|g| g.dir == found));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// Several at once: one that may not go, or fails, does not keep the others.
+    #[test]
+    fn deleting_several_ports() {
+        let s = test_state("delete-several");
+        let dirs: Vec<String> = ["A", "B", "C", "D", "E"].iter().map(|n| {
+            let dir = s.data.join("own").join(n);
+            fs::create_dir_all(&dir).unwrap();
+            fs::write(dir.join("NesPort.exe"), b"").unwrap();
+            dir.to_string_lossy().into_owned()
+        }).collect();
+        fs::create_dir_all(Path::new(&dirs[1]).join(".git")).unwrap();
+        s.save_config(&Config { games: dirs.clone(), ..Default::default() }).unwrap();
+        let games = library(&s).unwrap().games;
+        let picked: Vec<(String, String)> = dirs[..4].iter().map(|d| (games.iter().find(|g| g.dir == *d).unwrap().id.clone(), d.clone())).collect();
+        let (gone, kept) = delete_ports(&s, &picked, |d| if d.ends_with("C") { Err("held open".into()) } else { fs::remove_dir_all(d).map_err(|e| e.to_string()) });
+        assert_eq!((gone, kept.len()), (2, 2), "{kept:?}");
+        assert!(kept[0].contains("a project") && kept[1] == "held open");
+        assert_eq!(dirs.iter().map(|d| Path::new(d).exists()).collect::<Vec<_>>(), [false, true, true, false, true]);
+        assert_eq!(s.config().unwrap().games, [dirs[1].clone(), dirs[2].clone(), dirs[4].clone()]);
+        assert!(s.running.lock().unwrap().is_empty());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// cargo test -- --ignored recycle: leaves a small folder in this PC's Recycle Bin.
+    #[cfg(windows)]
+    #[test]
+    #[ignore]
+    fn recycle_a_folder() {
+        let s = test_state("recycle");
+        let (dir, beside) = (s.data.join("PortBox test é"), s.data.join("PortBox test é 2"));
+        for d in [&dir, &beside] {
+            fs::create_dir_all(d.join("Release")).unwrap();
+            fs::write(d.join("Release").join("NesPort.exe"), b"test").unwrap();
+        }
+        // A file held open by another: an error, and nothing lost.
+        use std::os::windows::fs::OpenOptionsExt;
+        let held = fs::OpenOptions::new().read(true).share_mode(0).open(dir.join("Release").join("NesPort.exe")).unwrap();
+        let e = recycle(&dir, 0).unwrap_err();
+        println!("{e}");
+        drop(held);
+        assert!(dir.join("Release").join("NesPort.exe").is_file());
+        recycle(&dir, 0).unwrap();
+        assert!(!dir.exists() && beside.join("Release").join("NesPort.exe").is_file());
         let _ = fs::remove_dir_all(&s.data);
     }
 
