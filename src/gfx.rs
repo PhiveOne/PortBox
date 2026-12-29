@@ -8,6 +8,9 @@ use std::sync::{mpsc, Arc, Condvar, Mutex};
 pub const UI: &str = "ui";
 pub const SEMI: &str = "semi";
 pub const HEAD: &str = "head";
+/// Bahnschrift's line gap is all below its letters, so capitals sit above the middle of their line; this much of the
+/// size lower they are centered: half the line, (1626 + 422 + 410) / 2, less the capitals' middle, 1626 - 1454 / 2, of 2048.
+const HEAD_DROP: f32 = 330.0 / 2048.0;
 
 /// Segoe UI and Bahnschrift from the computer's own fonts, as the stylesheet asks for; egui's font fills any gap.
 pub fn fonts(ctx: &Context) {
@@ -26,6 +29,9 @@ pub fn fonts(ctx: &Context) {
             let mut d = FontData::from_owned(b);
             if vary {
                 d.tweak.coords = epaint::text::VariationCoords::new([(b"wght", wght)]);
+            }
+            if name == HEAD && p.exists() {
+                d.tweak.y_offset_factor = HEAD_DROP;
             }
             defs.font_data.insert(name.into(), Arc::new(d));
             list.push(name.to_string());
