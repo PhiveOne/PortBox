@@ -109,6 +109,15 @@ const MACHINES = {
     padNames: { '0': 'B', '1': 'A', '2': 'Y', '3': 'X', '4': 'Select', '9': 'L', '10': 'R' },
     extra: [{ id: 'options', title: 'SNES Options', rows: [
       { s: 'console', k: 'no_sprite_limit', label: 'Lift the sprite limit', hint: 'Draws every sprite on a line; not the console\'s own 32 per line', ...onOff, def: '0' },
+      { s: 'console', k: 'widescreen', label: 'Widescreen', hint: 'Super Mario All-Stars and Super Mario World only; other games ignore it', type: 'select', def: 'off',
+        opts: [['off', 'Off'], ['16:10', '16:10'], ['16:9', '16:9'], ['21:9', '21:9']] },
+      { s: 'console', k: 'widescreen_enemies', label: 'Widescreen enemies', hint: 'Enemies act in the whole wide view; off plays as in 4:3', ...onOff, def: '1' },
+      { s: 'console', k: 'widescreen_hud_edges', label: 'Widescreen status bar at the edges', hint: 'Off leaves it in the middle', ...onOff, def: '1' },
+      { s: 'console', k: 'widescreen_autoscroll_43', label: '4:3 autoscroll', hint: 'Super Mario World: levels that scroll by themselves keep the player to the 4:3 picture', ...onOff, def: '0' },
+      { s: 'console', k: 'coop', label: 'Two players at once', hint: 'Super Mario Bros., The Lost Levels, Super Mario Bros. 3 and Super Mario World only', ...onOff, def: '0' },
+      { s: 'console', k: 'coop_bubbles', label: 'Co-op: bubbles', hint: 'A player left behind floats back in a bubble', ...onOff, def: '1' },
+      { s: 'console', k: 'coop_collide', label: 'Co-op: brothers collide', hint: 'They bounce off and carry each other', ...onOff, def: '0' },
+      { s: 'console', k: 'coop_double_items', label: 'Co-op: double items', hint: 'A block\'s power-up comes twice', ...onOff, def: '0' },
     ] }],
   },
   // segagenesisrecomp-fork's ports (runner/: input_map.c, app_config.c): twelve logical buttons (the 3-button core plus
