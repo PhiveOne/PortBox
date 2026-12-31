@@ -93,6 +93,16 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **A tile no longer shows the game's full title under the mouse.** The old one gave the full name, with its region or set.
   It is still in the game's panel.
 
+### 10. A NES or SNES port first started from PortBox had rewind off: fixed, to be confirmed
+
+- **Symptom:** rewind is off in the port, and stays off, when its first start ever is from PortBox.
+- **Found:** by reading the code. These ports turn rewind on (and take a window scale of 3) only when there is no `settings.ini`
+  (`nes_runner.c`, `snes_runner.c`); a launch wrote the global values into a new one first.
+- **Fixed 30 Dec 2026:** `first_settings` in `core.rs` puts those two values in the new file before the global ones. A port already
+  started that way keeps rewind off: turn it on in its Esc menu.
+- **Checked:** the test `a_first_launch_keeps_the_ports_starting_values`; not with a real port.
+- **Next:** move to Resolved once seen in the running program.
+
 ## Not verified yet
 
 The program was tested under Wine and with stand-in ports before it came here. These have not been confirmed on Windows; move each

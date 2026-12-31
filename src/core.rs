@@ -671,6 +671,19 @@ pub fn port_defaults(family: &str, board: &str) -> IniMap {
     out
 }
 
+/// A NES or SNES port without a settings.ini starts with rewind on and its window at 3; one that finds the file, even holding
+/// only a few global values, takes what the file lacks as rewind off and 2, and keeps that. So before its first launch the
+/// file gets what the port would have started with. These are the port's own from then on: `restore_overrides` leaves them.
+pub fn first_settings(settings: &Path, family: &str) -> Result<(), String> {
+    if !matches!(family, "nes" | "snes") || settings.exists() {
+        return Ok(());
+    }
+    let mut doc = IniDoc::parse("");
+    doc.set("video", "window_scale", "3");
+    doc.set("rewind", "enabled", "1");
+    doc.save(settings).map_err(|e| format!("cannot write settings.ini: {e}"))
+}
+
 /// Write the global layer into a port's settings.ini where the port has no choice of its own, noting what it replaced in the
 /// restore file.
 pub fn apply_overrides(settings: &Path, global: &IniMap, defaults: &IniMap) -> Result<(), String> {
@@ -1822,7 +1835,9 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
     restore_overrides(&settings); // a launch that never finished
-    if let Err(e) = apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &port_defaults(&g.family, &g.board)) {
+    if let Err(e) = first_settings(&settings, &g.family)
+        .and_then(|_| apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &port_defaults(&g.family, &g.board)))
+    {
         return fail(state, e);
     }
 
@@ -2722,6 +2737,40 @@ mod tests {
             restore_overrides(&settings);
             assert_eq!(now(), ["2", "100", "8", "7"]);
         }
+        let _ = fs::remove_dir_all(dir);
+    }
+
+    /// A NES or SNES port's first launch keeps what it starts with when it has no settings.ini: rewind on, window at 3.
+    #[test]
+    fn a_first_launch_keeps_the_ports_starting_values() {
+        let dir = std::env::temp_dir().join(format!("pb-first-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let settings = dir.join("settings.ini");
+        let now = || {
+            let d = IniDoc::load(&settings);
+            [("video", "window_scale"), ("rewind", "enabled")].map(|(s, k)| d.get(s, k))
+        };
+        let some = |a: &str, b: &str| [Some(a.to_string()), Some(b.to_string())];
+        let mut global = IniMap::new();
+        global.entry("video".into()).or_default().insert("window_scale".into(), "5".into());
+        for family in ["nes", "snes"] {
+            let defaults = port_defaults(family, family);
+            first_settings(&settings, family).unwrap();
+            apply_overrides(&settings, &global, &defaults).unwrap();
+            assert_eq!(now(), some("5", "1"), "{family}: the global scale applies, rewind stays on");
+            restore_overrides(&settings);
+            assert_eq!(now(), some("3", "1"), "{family}");
+            // Rewind turned off in the game stays off: a file that is there is not touched.
+            let mut doc = IniDoc::load(&settings);
+            doc.set("rewind", "enabled", "0");
+            doc.save(&settings).unwrap();
+            first_settings(&settings, family).unwrap();
+            assert_eq!(now(), some("3", "0"), "{family}");
+            fs::remove_file(&settings).unwrap();
+        }
+        first_settings(&settings, "pce").unwrap();
+        assert!(!settings.exists(), "other platforms' ports need nothing");
         let _ = fs::remove_dir_all(dir);
     }
 
