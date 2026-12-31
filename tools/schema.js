@@ -118,6 +118,13 @@ const MACHINES = {
       { s: 'console', k: 'coop_bubbles', label: 'Co-op: bubbles', hint: 'A player left behind floats back in a bubble', ...onOff, def: '1' },
       { s: 'console', k: 'coop_collide', label: 'Co-op: brothers collide', hint: 'They bounce off and carry each other', ...onOff, def: '0' },
       { s: 'console', k: 'coop_double_items', label: 'Co-op: double items', hint: 'A block\'s power-up comes twice', ...onOff, def: '0' },
+      { s: 'console', k: 'mario_colours', label: 'Mario\'s colours', hint: 'Super Mario All-Stars: his outfit in Super Mario Bros. and The Lost Levels', type: 'select', def: 'Original',
+        opts: [['Original', 'Original'], ['Classic NES', 'Classic NES'], ['Fire', 'Fire'], ['Ice', 'Ice'], ['Shadow', 'Shadow'], ['Gold', 'Gold'], ['Forest', 'Forest'], ['Ocean', 'Ocean']] },
+      { s: 'console', k: 'luigi_colours', label: 'Luigi\'s colours', hint: 'Super Mario All-Stars: his outfit in Super Mario Bros. and The Lost Levels', type: 'select', def: 'Original',
+        opts: [['Original', 'Original'], ['Classic NES', 'Classic NES'], ['Fire', 'Fire'], ['Ice', 'Ice'], ['Shadow', 'Shadow'], ['Gold', 'Gold'], ['Forest', 'Forest'], ['Ocean', 'Ocean']] },
+      { s: 'console', k: 'nes_brick_bounce', label: 'NES brick bounce', hint: 'Super Mario Bros. and The Lost Levels: breaking a brick from below sends you back down', ...onOff, def: '0' },
+      { s: 'console', k: 'smb2_character_switch', label: 'Character switch', hint: 'Super Mario Bros. 2: L and R change the character in a level', ...onOff, def: '0' },
+      { s: 'console', k: 'all_stars_luigi', label: 'All-Stars Luigi', hint: 'Super Mario World: Luigi\'s own sprites; needs the Separated Player Sprites patch (.bps) in the port\'s patches folder', ...onOff, def: '0' },
     ] }],
   },
   // segagenesisrecomp-fork's ports (runner/: input_map.c, app_config.c): twelve logical buttons (the 3-button core plus
