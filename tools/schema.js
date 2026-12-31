@@ -125,6 +125,8 @@ const MACHINES = {
       { s: 'console', k: 'nes_brick_bounce', label: 'NES brick bounce', hint: 'Super Mario Bros. and The Lost Levels: breaking a brick from below sends you back down', ...onOff, def: '0' },
       { s: 'console', k: 'smb2_character_switch', label: 'Character switch', hint: 'Super Mario Bros. 2: L and R change the character in a level', ...onOff, def: '0' },
       { s: 'console', k: 'all_stars_luigi', label: 'All-Stars Luigi', hint: 'Super Mario World: Luigi\'s own sprites; needs the Separated Player Sprites patch (.bps) in the port\'s patches folder', ...onOff, def: '0' },
+      { s: 'console', k: 'music_volume', label: 'Music volume', hint: 'Super Mario All-Stars and Super Mario World: the music by itself, on top of Volume', type: 'range', min: 0, max: 100, step: 10, unit: '%', def: '100' },
+      { s: 'console', k: 'effects_volume', label: 'Effects volume', hint: 'Super Mario All-Stars and Super Mario World: the sound effects by themselves, on top of Volume', type: 'range', min: 0, max: 100, step: 10, unit: '%', def: '100' },
     ] }],
   },
   // segagenesisrecomp-fork's ports (runner/: input_map.c, app_config.c): twelve logical buttons (the 3-button core plus
