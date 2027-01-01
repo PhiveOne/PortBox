@@ -386,6 +386,18 @@ pub fn own_titlescreen(dir: &Path) -> Option<PathBuf> {
         .max_by(|a, b| mtime(a).cmp(&mtime(b)).then_with(|| b.cmp(a)))
 }
 
+/// A game folder's name as the Genesis and PC Engine drag-and-drop scripts spell it ("Air Diver (Japan)" ->
+/// "Air-Diver-Japan"): whole, then cut at 40 characters as the Genesis one does.
+fn dashed_names(folder: &str) -> Vec<String> {
+    let words: Vec<&str> = folder.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty()).collect();
+    let whole = words.join("-");
+    if whole.is_empty() {
+        return Vec::new();
+    }
+    let cut: String = whole.chars().take(40).collect();
+    if cut == whole { vec![whole] } else { vec![whole, cut] }
+}
+
 pub fn title_image(data: &Path, family: &str, dir: &Path, folder: &str) -> Option<PathBuf> {
     let mut candidates = Vec::new();
     for ext in IMAGE_EXTS {
@@ -403,6 +415,12 @@ pub fn title_image(data: &Path, family: &str, dir: &Path, folder: &str) -> Optio
     for name in ["titlescreen", "title"] {
         for ext in IMAGE_EXTS {
             candidates.push(dir.join(format!("{name}.{ext}")));
+        }
+    }
+    // Last, a picture in the common folder named after the dashed folder the same game once had.
+    for name in dashed_names(folder) {
+        for ext in IMAGE_EXTS {
+            candidates.push(data.join("titlescreens").join(family).join(format!("{name}.{ext}")));
         }
     }
     candidates.into_iter().find(|p| p.is_file())
@@ -2501,6 +2519,37 @@ mod tests {
         fs::create_dir_all(game.join(".titlescreen")).unwrap();
         fs::write(game.join(".titlescreen").join("title.webp"), b"webp").unwrap();
         assert_eq!(bin.ancestors().take(3).find_map(own_titlescreen), Some(game.join(".titlescreen").join("title.webp")));
+        let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn dashed_titlescreen_names() {
+        let root = std::env::temp_dir().join(format!("pb-dashed-title-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let data = root.join("data");
+        let pics = data.join("titlescreens").join("genesis");
+        fs::create_dir_all(&pics).unwrap();
+        let find = |folder: &str| title_image(&data, "genesis", &root.join("ports").join(folder), folder);
+        let pic = |name: &str| {
+            fs::write(pics.join(name), b"png").unwrap();
+            Some(pics.join(name))
+        };
+        let plain = pic("Air-Diver-Japan.png");
+        assert_eq!(find("Air Diver (Japan)"), plain);
+        assert_eq!(find("Air Diver (USA)"), None); // another region's is not taken
+        // Cut at 40 characters, also where that leaves a dash at the end; the whole name comes first.
+        let cut = pic("Earth-Defense-Earth-Defend-The-USA-Asia-.png");
+        assert_eq!(find("Earth Defense ~ Earth Defend, The (USA, Asia) (Unl)"), cut);
+        let whole = pic("Earth-Defense-Earth-Defend-The-USA-Asia-Unl.png");
+        assert_eq!(find("Earth Defense ~ Earth Defend, The (USA, Asia) (Unl)"), whole);
+        // The game's own picture, then one under the folder's exact name, win over a dashed one.
+        let port = root.join("ports").join("Air Diver (Japan)");
+        fs::create_dir_all(&port).unwrap();
+        fs::write(port.join("title.png"), b"png").unwrap();
+        assert_eq!(find("Air Diver (Japan)"), Some(port.join("title.png")));
+        let exact = pic("Air Diver (Japan).png");
+        assert_eq!(find("Air Diver (Japan)"), exact);
+        assert_eq!(find("~ ()"), None);
         let _ = fs::remove_dir_all(&root);
     }
 

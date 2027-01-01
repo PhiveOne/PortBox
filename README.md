@@ -129,6 +129,9 @@ PortBox takes the first picture it finds:
    folder or one of the two above it.
 3. `.titlescreen\<game folder>.png` beside the game's folder: one folder for all the games of a ports folder.
 4. `titlescreen.png` or `title.png` in the game's folder.
+5. The common folder again, by the game folder's name with dashes: `Air-Diver-Japan.png` for `Air Diver (Japan)`, whole or cut at 40
+   characters, as the Genesis and PC Engine drag-and-drop scripts name their port folders. Two long names that are the same up
+   to there share such a picture; give each its own under its exact name.
 
 A PC game has only the first two.
 
