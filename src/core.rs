@@ -399,13 +399,10 @@ fn dashed_names(folder: &str) -> Vec<String> {
 }
 
 pub fn title_image(data: &Path, family: &str, dir: &Path, folder: &str) -> Option<PathBuf> {
-    let mut candidates = Vec::new();
+    // The port's own `<port>\.titlescreen\` wins; then the common folder.
+    let mut candidates: Vec<PathBuf> = own_titlescreen(dir).into_iter().collect();
     for ext in IMAGE_EXTS {
         candidates.push(data.join("titlescreens").join(family).join(format!("{folder}.{ext}")));
-    }
-    // A picture chosen in PortBox (above) wins; then the port's own `<port>\.titlescreen\`.
-    if let Some(own) = own_titlescreen(dir) {
-        candidates.push(own);
     }
     if let Some(parent) = dir.parent() {
         for ext in IMAGE_EXTS {
@@ -1632,8 +1629,14 @@ pub fn write_export(data: &Path, ui_prefs: &str, to: &Path, extra: &[(String, Pa
     }
     let mut pics = Vec::new();
     files_under(&data.join("titlescreens"), &mut pics);
+    // A game's own picture stands in for the common folder's, which it hides: an import has one place for both.
+    let stem = |n: &str| n.rsplit_once('.').map_or(n, |(s, _)| s).to_lowercase();
+    let shown: HashSet<String> = extra.iter().map(|(n, _)| stem(n)).collect();
     for p in pics {
         let rel = p.strip_prefix(data).map_err(|e| err(&e))?.to_string_lossy().replace('\\', "/");
+        if shown.contains(&stem(&rel)) {
+            continue;
+        }
         put(&rel, &fs::read(&p).map_err(|e| err(&e))?)?;
         n += 1;
     }
@@ -1792,17 +1795,25 @@ pub fn set_tabs(state: &AppState, order: Vec<String>, hidden: Vec<String>) -> Re
     state.save_config(&cfg)
 }
 
-/// Take a picture for a game's tile; it is copied to data/titlescreens/<machine>/<folder>.<ext>.
+/// The name of a picture chosen in PortBox for a port that has pictures of its own.
+const CHOSEN: &str = "portbox-title";
+
+/// Take a picture for a game's tile; it is copied to data/titlescreens/<machine>/<folder>.<ext>. A port with a picture
+/// in its own `.titlescreen` shows that one first, so there it goes beside it, as the newest (the others are kept).
 pub fn set_title_image(state: &AppState, id: &str, file: &Path) -> Result<(), String> {
     let g = state.game(id)?;
     let ext = file.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_else(|| "png".into());
-    let dir = state.data.join("titlescreens").join(&g.family);
+    let own = if g.family == "pc" { None } else { own_titlescreen(Path::new(&g.dir)) };
+    let (dir, name) = match own.as_ref().and_then(|p| p.parent()) {
+        Some(d) => (d.to_path_buf(), CHOSEN),
+        None => (state.data.join("titlescreens").join(&g.family), g.folder.as_str()),
+    };
     fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
     let bytes = fs::read(file).map_err(|e| e.to_string())?; // before the old one goes: it may be the very file chosen
     for old in IMAGE_EXTS {
-        let _ = fs::remove_file(dir.join(format!("{}.{old}", g.folder)));
+        let _ = fs::remove_file(dir.join(format!("{name}.{old}")));
     }
-    fs::write(dir.join(format!("{}.{ext}", g.folder)), bytes).map_err(|e| e.to_string())?;
+    fs::write(dir.join(format!("{name}.{ext}")), bytes).map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -2508,9 +2519,11 @@ mod tests {
         fs::write(port.join(".titlescreen").join("notes.txt"), b"x").unwrap();
         fs::write(port.join(".titlescreen").join("shot.PNG"), b"png").unwrap();
         assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), Some(port.join(".titlescreen").join("shot.PNG")));
-        // A picture chosen in PortBox still wins.
+        // It wins over the common folder's, which is used when the port has none of its own.
         fs::create_dir_all(data.join("titlescreens").join("snes")).unwrap();
         fs::write(data.join("titlescreens").join("snes").join("Some Game (USA).jpg"), b"jpg").unwrap();
+        assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), Some(port.join(".titlescreen").join("shot.PNG")));
+        fs::remove_file(port.join(".titlescreen").join("shot.PNG")).unwrap();
         assert_eq!(title_image(&data, "snes", &port, "Some Game (USA)"), Some(data.join("titlescreens").join("snes").join("Some Game (USA).jpg")));
         // A PC game's root: the program may sit two folders down.
         let game = root.join("pc").join("Game");
@@ -2520,6 +2533,38 @@ mod tests {
         fs::write(game.join(".titlescreen").join("title.webp"), b"webp").unwrap();
         assert_eq!(bin.ancestors().take(3).find_map(own_titlescreen), Some(game.join(".titlescreen").join("title.webp")));
         let _ = fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_chosen_title_screen_shows() {
+        let s = test_state("chosen-title");
+        let root = s.data.join("ports-here");
+        let port = root.join("Some Game (USA)");
+        fs::create_dir_all(&port).unwrap();
+        fs::write(port.join("SnesPort.exe"), b"").unwrap();
+        let (one, two) = (root.join("one.png"), root.join("two.jpg"));
+        fs::write(&one, b"one").unwrap();
+        fs::write(&two, b"two").unwrap();
+        s.save_config(&Config { ports_dirs: vec![root.to_string_lossy().into_owned()], ..Default::default() }).unwrap();
+        let id = "snes/Some Game (USA)";
+        let shown = || library(&s).unwrap().games.into_iter().find(|g| g.id == id).unwrap().image_path;
+        assert_eq!(shown(), None);
+        // No picture of its own: the common folder.
+        set_title_image(&s, id, &one).unwrap();
+        assert_eq!(shown(), Some(s.data.join("titlescreens").join("snes").join("Some Game (USA).png")));
+        // One of its own: the chosen one goes beside it and shows; the port's is kept.
+        let own = port.join(".titlescreen").join("Some Game (USA).png");
+        fs::create_dir_all(own.parent().unwrap()).unwrap();
+        fs::write(&own, b"own").unwrap();
+        fs::File::options().write(true).open(&own).unwrap().set_modified(UNIX_EPOCH + std::time::Duration::from_secs(1_000_000)).unwrap();
+        assert_eq!(shown(), Some(own.clone()));
+        set_title_image(&s, id, &one).unwrap();
+        assert_eq!(shown(), Some(port.join(".titlescreen").join("portbox-title.png")));
+        set_title_image(&s, id, &two).unwrap();
+        assert_eq!(shown(), Some(port.join(".titlescreen").join("portbox-title.jpg")));
+        assert!(!port.join(".titlescreen").join("portbox-title.png").exists());
+        assert_eq!(fs::read(&own).unwrap(), b"own");
+        let _ = fs::remove_dir_all(&s.data);
     }
 
     #[test]
@@ -2657,6 +2702,9 @@ mod tests {
         // One whose picture is already in data\ is not carried twice; one without a picture is not carried.
         games.insert("snes/In Data".into(), test_game("snes/In Data", "snes", "In Data", Some(a.join("titlescreens").join("snes").join("In Data.png"))));
         games.insert("snes/No Pic".into(), test_game("snes/No Pic", "snes", "No Pic", None));
+        // The common folder's picture of the same game, hidden by the port's own, would take the same place: left out.
+        fs::write(a.join("titlescreens").join("snes").join("Some Game (USA).png"), b"hidden").unwrap();
+        fs::write(a.join("titlescreens").join("snes").join("Some Game (USA).jpg"), b"hidden").unwrap();
         let extra = external_titlescreens(&a, &games);
         assert_eq!(extra.len(), 1);
         assert_eq!(extra[0].0, "titlescreens/snes/Some Game (USA).png");
@@ -2665,11 +2713,12 @@ mod tests {
         let _ = fs::remove_dir_all(&b);
         fs::create_dir_all(&b).unwrap();
         read_import(&b, &zip).unwrap();
-        assert!(b.join("titlescreens").join("snes").join("Some Game (USA).png").is_file());
+        assert_eq!(fs::read(b.join("titlescreens").join("snes").join("Some Game (USA).png")).unwrap(), b"own");
+        assert!(!b.join("titlescreens").join("snes").join("Some Game (USA).jpg").exists());
         assert!(b.join("titlescreens").join("snes").join("In Data.png").is_file());
         assert!(b.join("titlescreens").join("pc").join("abc.png").is_file());
-        // Where it lands is where title_image looks first, so the tile shows without the port's folder.
-        assert_eq!(title_image(&b, "snes", &port, "Some Game (USA)"), Some(b.join("titlescreens").join("snes").join("Some Game (USA).png")));
+        // Where it lands is where title_image looks, so the tile shows without the port's own picture.
+        assert_eq!(title_image(&b, "snes", &root.join("elsewhere").join("Some Game (USA)"), "Some Game (USA)"), Some(b.join("titlescreens").join("snes").join("Some Game (USA).png")));
         // Not an export.
         fs::write(root.join("junk.zip"), b"nope").unwrap();
         assert!(read_import(&b, &root.join("junk.zip")).is_err());

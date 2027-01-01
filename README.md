@@ -117,23 +117,24 @@ data\titlescreens\cps\1941 - Counter Attack (World 900227).png
   signs. Moving a game to another category, or changing its Original Platform, does not change it.
 - **`<game folder>`** is the name of the game's own folder, not the title on its tile.
 - Pictures may be `.png`, `.jpg`, `.jpeg` or `.webp`.
-- *Title screen…* in a game's panel copies the picture you choose here, in place of the one it had.
+- *Title screen…* in a game's panel copies the picture you choose here, in place of the one it had. For a port with a
+  picture in its own `.titlescreen\` folder it goes there, as `portbox-title`, and the others there are kept.
 - **PC games** go by a code here (`data\titlescreens\pc\`), so set theirs with *Title screen…*, or use their own `.titlescreen\` folder.
 
 An export takes them all along, wherever they are kept: see [Import / Export](#import--export).
 
 PortBox takes the first picture it finds:
 
-1. The common folder above.
-2. Any picture in the game's own `.titlescreen\` folder, the newest if there are several. For a PC game, that is in its program's
-   folder or one of the two above it.
+1. Any picture in the game's own `.titlescreen\` folder, the newest if there are several.
+2. The common folder above.
 3. `.titlescreen\<game folder>.png` beside the game's folder: one folder for all the games of a ports folder.
 4. `titlescreen.png` or `title.png` in the game's folder.
 5. The common folder again, by the game folder's name with dashes: `Air-Diver-Japan.png` for `Air Diver (Japan)`, whole or cut at 40
    characters, as the Genesis and PC Engine drag-and-drop scripts name their port folders. Two long names that are the same up
    to there share such a picture; give each its own under its exact name.
 
-A PC game has only the first two.
+A PC game has only two: the one chosen with *Title screen…*, then the newest in a `.titlescreen\` folder in its program's folder or
+one of the two above it.
 
 ## Settings
 
@@ -163,8 +164,8 @@ of every other picture the library shows: from a game's own `.titlescreen\` fold
 An import puts them all in the common folder, under the names given in [Title screens](#title-screens), so the library looks the same
 even where the ports have no pictures of their own.
 
-- After an import the common folder has a picture for each of those games, and it comes first: a new picture in a game's own
-  `.titlescreen\` folder shows only once the one in the common folder is deleted. *Title screen…* replaces it directly.
+- Where a game has pictures in both its own `.titlescreen\` folder and the common folder, the export holds the one that shows.
+- After an import a port's own `.titlescreen\` picture, where it has one, still comes before the imported one.
 - An import replaces the common folder; the pictures that were in it are in the backup.
 - A PC game's picture is found again only if its program is at the same path, like the game itself.
 
