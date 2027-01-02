@@ -412,7 +412,7 @@ impl App {
                 let g = self.lib.games[i].clone();
                 self.drawer_cfg = match crate::core::get_game_settings(&self.state, g.id.clone()) { Ok(c) => c, Err(e) => { self.say(ctx, e, true); IniMap::new() } };
                 self.drawer_own = crate::core::get_own_settings(&self.state, &g.id);
-                self.drawer_def = crate::core::port_defaults(&g.family, &g.board);
+                self.drawer_def = crate::core::defaults_of(&self.state, &g);
                 self.fill_form(&g);
                 (self.drawer, self.drawer_open, self.drawer_top, self.new_tab) = (Some(i), true, true, None);
                 ctx.memory_mut(|m| if let Some(f) = m.focused() { m.surrender_focus(f) });

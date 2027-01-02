@@ -135,6 +135,18 @@ impl IniDoc {
         }
     }
 
+    /// Gives a key another name where it stands; where the section has one of that name already, that one counts.
+    pub fn rename(&mut self, section: &str, key: &str, new: &str) {
+        while let (Some(i), _) = self.find(section, key) {
+            if self.get(section, new).is_some() {
+                self.lines.remove(i);
+            } else {
+                let (_, v, comment) = split_entry(&self.lines[i]).unwrap_or_default();
+                self.lines[i] = format!("{new} = {v}{}{comment}", if comment.is_empty() { "" } else { "    " });
+            }
+        }
+    }
+
     pub fn remove(&mut self, section: &str, key: &str) {
         if let (Some(i), _) = self.find(section, key) {
             self.lines.remove(i);

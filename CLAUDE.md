@@ -27,7 +27,7 @@ Rules:
 - Controller button names are one set, shared with every port's in-game menu (which shows them in capitals):
   `tools/schema.js PAD_BUTTONS`/`PAD_BINDS` (A, B, X, Y, Back, Start, LB, RB, LT, RT, L3, R3, D-pad Up, LS Left...) and the
   ports' `pad_label` (`pm_pad_button_name` in Genesis, `button_name` in the PC Engine's desktop.cpp). `MACHINES[x].padNames`
-  swaps in the console's own letters where its pad has them — NES: right A, bottom B, Select; SNES: also top X, left Y,
+  swaps in the console's own letters where its pad has them — NES: right A, bottom B, top X, left Y, Select; SNES: also
   shoulders L/R — and the NES/SNES runners' menus use the same. Display only: stored binds never change. A name changed
   here must change in all of them.
 - Controller buttons are positions everywhere: PortBox reads SDL2 with

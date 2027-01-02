@@ -10,7 +10,8 @@ WebView2, nothing to install beside it. Personal use, like the ports it starts.
 .\build-release.ps1            # cargo build --release, copies PortBox.exe here and starts it
 .\rebuild.bat                  # quits PortBox, builds everything again and starts it
 cargo test                     # settings.ini editing, the global layer, export and import, platform detection, metadata, keys
-cargo test -- --ignored --nocapture   # how many real ports beside PortBox meta.json knows
+cargo test real_ports -- --ignored --nocapture      # how many real ports beside PortBox meta.json knows
+cargo test real_settings -- --ignored --nocapture   # where the real ports' settings.ini files differ from assets/schema.json
 node tools/make_schema.js      # rebuild assets/schema.json after changing a machine's settings in tools/schema.js
 python tools/make_meta.py      # rebuild meta/meta.json from ..\ARCADE 0.289.dat
 ```
@@ -146,7 +147,8 @@ its options — Neo Geo region and system (AES/MVS), NES overscan, CPS-2/CPS-3 b
 
 `data\global.ini` holds them, and may be edited by hand, also while PortBox is open: it reads the file again when you come back
 to its window or refresh (↻), and a change in Settings writes that change alone. It has plain sections for every platform,
-`[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for one platform or board. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
+`[neogeo/input.p1]`, `[cps/rapid_fire]`, `[cps2/board]` for one platform or board. Neo Geo, NES and SNES buttons are spelled as their ports do
+(`pad.B1` is A, `pad.Coin` is Select); the old names (`pad.A`) are renamed when the file is read. At launch the values for that game are written into its `settings.ini`, what they replaced is noted
 in `settings.launcher-restore.json`, and when the game quits its own values are put back — unless the player changed that
 setting in the game's ESC menu meanwhile: that stays the game's own, at its next launches too (noted in
 `settings.launcher-own.json`). A crash's restore file is settled at the next start. The ports need no rebuild.

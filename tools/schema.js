@@ -72,9 +72,12 @@ const CPS_KEYS = [
 ];
 const CPS_PAD = ['button:0', 'button:1', 'button:2', 'button:3', 'button:9', 'button:10', 'button:6', 'button:4',
   'button:11', 'button:12', 'button:13', 'button:14'];
+// ids: how settings.ini spells a button where that is not its own name: the NES, SNES and Neo Geo ports keep B1, B2, Coin...
+// (rh_config.c control_names) and only still read A, B, Select... (rh_config_alias; src/machines.rs old_buttons has the same list).
 const MACHINES = {
   neogeo: {
     buttons: ['A', 'B', 'C', 'D', 'Start', 'Select', 'Up', 'Down', 'Left', 'Right', 'AB', 'CD', 'BC', 'ABC'],
+    ids: { A: 'B1', B: 'B2', C: 'B3', D: 'B4', Select: 'Coin', AB: 'X1', CD: 'X2', BC: 'X3', ABC: 'X4' },
     rapid: ['A', 'B', 'C', 'D'], players: 2,
     keys: [[22, 7, 9, 10, 40, 34, 82, 81, 80, 79, 0, 0, 0, 0], [95, 97, 89, 91, 88, 35, 96, 90, 92, 94, 0, 0, 0, 0]],
     pad: ['button:2', 'button:0', 'button:3', 'button:1', 'button:6', 'button:4', 'button:11', 'button:12', 'button:13',
@@ -90,10 +93,12 @@ const MACHINES = {
   },
   nes: {
     buttons: ['A', 'B', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B'], players: 2,
+    ids: { A: 'B1', B: 'B2', Select: 'Coin' },
+    defs: { 'rewind.enabled': '1' }, // (on at its first start: nes_runner.c; snes_runner.c does the same)
     keys: [[7, 22, 229, 40, 82, 81, 80, 79], [97, 95, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:4', 'button:6', 'button:11', 'button:12', 'button:13', 'button:14'],
     // The pad's own words for its buttons (the ports' menus use them): A the east one, B the south one, Select.
-    padNames: { '0': 'B', '1': 'A', '4': 'Select' },
+    padNames: { '0': 'B', '1': 'A', '2': 'Y', '3': 'X', '4': 'Select' },
     extra: [{ id: 'options', title: 'NES Options', rows: [
       { s: 'console', k: 'less_slowdown', label: 'Less slowdown', hint: 'More processor time a frame (MMC1, UxROM, MMC3); not the console\'s timing', ...onOff, def: '0' },
       { s: 'console', k: 'show_overscan', label: 'Show overscan', hint: 'All 240 lines; off shows the 224 a television shows', ...onOff, def: '0' },
@@ -102,6 +107,8 @@ const MACHINES = {
   // snesrecomp's drag-and-drop ports (runner/port/: input_map.c, app_config.c).
   snes: {
     buttons: ['A', 'B', 'X', 'Y', 'L', 'R', 'Select', 'Start', 'Up', 'Down', 'Left', 'Right'], rapid: ['A', 'B', 'X', 'Y'], players: 2,
+    ids: { A: 'B1', B: 'B2', X: 'B3', Y: 'B4', L: 'B5', R: 'B6', Select: 'Coin' },
+    defs: { 'rewind.enabled': '1' },
     keys: [[7, 22, 26, 4, 20, 8, 229, 40, 82, 81, 80, 79], [91, 89, 97, 95, 84, 85, 87, 88, 96, 90, 92, 94]],
     pad: ['button:1', 'button:0', 'button:3', 'button:2', 'button:9', 'button:10', 'button:4', 'button:6', 'button:11',
       'button:12', 'button:13', 'button:14'],
@@ -134,6 +141,7 @@ const MACHINES = {
   genesis: {
     buttons: ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start', 'X', 'Y', 'Z', 'Mode'],
     rapid: ['A', 'B', 'C', 'X', 'Y', 'Z'], players: 2,
+    defs: { 'rewind.enabled': '1', 'rewind.depth': '60', 'rewind.interval': '6' },
     keys: [[82, 81, 80, 79, 29, 27, 6, 40, 4, 22, 7, 42], [12, 14, 13, 15, 17, 16, 54, 229, 24, 18, 19, 56]],
     pad: ['button:11', 'button:12', 'button:13', 'button:14', 'button:1', 'button:0', 'button:2', 'button:6',
       'button:3', 'button:9', 'button:10', 'button:4'],
@@ -142,8 +150,6 @@ const MACHINES = {
   cps: {
     buttons: CPS_BUTTONS, rapid: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'], players: 4, keys: CPS_KEYS, pad: CPS_PAD,
     playersBy: { cps3: 2 },
-    padBy: { cps3: ['button:2', 'button:3', 'button:9', 'button:0', 'button:1', 'button:10', 'button:6', 'button:4',
-      'button:11', 'button:12', 'button:13', 'button:14'] },
     extra: [
       { id: 'cps1', title: 'CPS-1 Board', scope: 'cps1', rows: [
         { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
@@ -216,10 +222,12 @@ MACHINES.pce = {
 MACHINES.pc = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [], shared: [] };
 
 // The Global categories as a machine takes them (some machines take only the settings that mean the same there).
+// defs: where a machine's ports start with another value than most.
 // scope: where the keys live in global.ini — '' for the global layer, the family for that machine's platform layer.
 function commonFor(family, scope = '') {
-  const { shared, moreRows } = machineDef(family);
-  return COMMON.map(c => ({ ...c, scope, rows: (shared ? c.rows.filter(r => !r.s || shared.includes(r.s + '.' + r.k)) : c.rows)
+  const { shared, moreRows, defs = {} } = machineDef(family);
+  const own = r => r.s && defs[r.s + '.' + r.k] !== undefined ? { ...r, def: defs[r.s + '.' + r.k] } : r;
+  return COMMON.map(c => ({ ...c, scope, rows: (shared ? c.rows.filter(r => !r.s || shared.includes(r.s + '.' + r.k)) : c.rows).map(own)
     .concat((moreRows && moreRows[c.id]) || []) }))
     .filter(c => c.rows.some(r => r.s));
 }
@@ -227,22 +235,23 @@ function commonFor(family, scope = '') {
 const GENERIC_MACHINE = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [] };
 function machineDef(family) { return MACHINES[family] || GENERIC_MACHINE; }
 
-function playerRows(def, n, sub) {
+const buttonId = (def, b) => (def.ids && def.ids[b]) || b;
+function playerRows(def, n) {
   const s = 'input.p' + n;
-  const pad = (sub && def.padBy && def.padBy[sub]) || def.pad;
+  const pad = def.pad;
   const rows = [
     { s, k: 'device', label: 'Input device', type: 'select', def: '3',
       opts: [['0', 'None'], ['1', 'Keyboard'], ['2', 'Controller'], ['3', 'Both']] },
     { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: '25' },
     { heading: 'Keyboard' },
   ];
-  def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + b, label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0),
-    pad: { s, k: 'pad.' + b, type: 'padbind' } }));
+  def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + buttonId(def, b), label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0),
+    pad: { s, k: 'pad.' + buttonId(def, b), type: 'padbind' } }));
   rows.push({ heading: 'Controller' });
-  def.buttons.forEach((b, i) => rows.push({ s, k: 'pad.' + b, label: BUTTON_LABEL[b] || b, type: 'padbind', def: pad[i] || 'none' }));
+  def.buttons.forEach((b, i) => rows.push({ s, k: 'pad.' + buttonId(def, b), label: BUTTON_LABEL[b] || b, type: 'padbind', def: pad[i] || 'none' }));
   if (def.rapid.length) {
     rows.push({ heading: 'Rapid fire' });
-    def.rapid.forEach(b => rows.push({ s, k: 'rapid.' + b, label: 'Rapid fire on ' + (BUTTON_LABEL[b] || b), ...onOff, def: '0' }));
+    def.rapid.forEach(b => rows.push({ s, k: 'rapid.' + buttonId(def, b), label: 'Rapid fire on ' + (BUTTON_LABEL[b] || b), ...onOff, def: '0' }));
   }
   return rows;
 }
@@ -294,10 +303,11 @@ const COMMON = [
     { divider: true },
     ...hotkey('fullscreen', 'Fullscreen', 68, 'none'),
   ] },
+  // (the defaults of the runner most ports share, rh_config.c)
   { id: 'rewind', title: 'Rewind', rows: [
-    { s: 'rewind', k: 'enabled', label: 'Rewind on', hint: 'F8 opens it', ...onOff, def: '1' },
-    { s: 'rewind', k: 'depth', label: 'Snapshots kept', type: 'range', min: 4, max: 240, step: 1, def: '60' },
-    { s: 'rewind', k: 'interval', label: 'Snapshot interval', type: 'range', min: 1, max: 60, step: 1, unit: ' frames', def: '6' },
+    { s: 'rewind', k: 'enabled', label: 'Rewind on', hint: 'F8 opens it', ...onOff, def: '0' },
+    { s: 'rewind', k: 'depth', label: 'Snapshots kept', type: 'range', min: 4, max: 240, step: 1, def: '10' },
+    { s: 'rewind', k: 'interval', label: 'Snapshot interval', type: 'range', min: 1, max: 300, step: 1, unit: ' frames', def: '60' },
   ] },
   { id: 'menu', title: 'In-Game Menu & Cheats', rows: [
     { s: 'menu', k: 'dim', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
@@ -314,9 +324,9 @@ function machineCategories(family, sub) {
   const cats = [];
   const players = (sub && def.playersBy && def.playersBy[sub]) || def.players;
   for (let n = 1; n <= players; n++)
-    cats.push({ id: 'p' + n, title: 'Controls — Player ' + n, scope: family, rows: def.playerRows ? def.playerRows(n) : playerRows(def, n, sub) });
+    cats.push({ id: 'p' + n, title: 'Controls — Player ' + n, scope: family, rows: def.playerRows ? def.playerRows(n) : playerRows(def, n) });
   if (def.rapid.length) cats.push({ id: 'rapid', title: 'Rapid Fire', scope: family, rows: def.rapid.map(b => (
-    { s: 'rapid_fire', k: b, label: (BUTTON_LABEL[b] || 'Button ' + b) + ' rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' })) });
+    { s: 'rapid_fire', k: buttonId(def, b), label: (BUTTON_LABEL[b] || 'Button ' + b) + ' rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' })) });
   for (const x of def.extra) if (!sub || !x.scope || x.scope === sub) cats.push({ ...x, scope: x.scope || family });
   return cats;
 }

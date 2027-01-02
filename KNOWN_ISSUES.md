@@ -103,6 +103,23 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Checked:** the test `a_first_launch_keeps_the_ports_starting_values`; not with a real port.
 - **Next:** move to Resolved once seen in the running program.
 
+### 11. Buttons and rewind from Settings went wrong in many ports: fixed, to be confirmed
+
+- **Symptom:** a button set in Settings for Neo Geo, NES or SNES stayed in the port for good; one changed in the port's Esc menu was
+  overwritten at the next launch; a game's panel showed the default. *Rewind* in Settings did not reach most ports once started. Nor did
+  CPS-3 controller buttons.
+- **Found:** by reading the code and the ports' files. The ports' new runner writes `pad.B1`, `pad.Coin`... and only reads `pad.A`, `pad.Select`;
+  PortBox wrote the old names, and looked for them to put things back. The schema also had an older runner's rewind defaults (on, 60, 6;
+  now off, 10, 60) and CPS-3 pad, and a value that is not the default counts as the port's own (`port_wins`).
+- **Fixed 1 Jan 2027:** the schema has the names and defaults of the runners (`ids` and `defs` in `tools/schema.js`). `migrate_global` renames the
+  buttons in `global.ini`, at a start, an import, *Go back...* or when it is read, and notes their values as `button_leftovers` in `portbox.json`:
+  a port that still has one of them follows Settings (`defaults_of`). A port with only old names keeps them (`name_in`).
+- **Checked:** the tests `the_schema_has_the_ports_names_and_defaults`, `old_button_names_in_global_ini_are_renamed`,
+  `buttons_left_in_a_port_follow_settings_again` and `a_port_with_old_button_names`; the migration on a copy of the real data; and
+  `cargo test real_settings -- --ignored --nocapture`, which lists what the real ports have otherwise than the schema. Not with a game running.
+- **Next:** change a Neo Geo button in Settings, play, and see that it applies; change one in the Esc menu, and see that it stays at the next
+  launch. Then move to Resolved.
+
 ## Not verified yet
 
 The program was tested under Wine and with stand-in ports before it came here. These have not been confirmed on Windows; move each

@@ -12,7 +12,7 @@
 //! setting in the game's menu meanwhile (that change is kept as the game's own, and noted in `settings.launcher-own.json`). A restore file left by a crash is
 //! applied the next time PortBox starts.
 use crate::ini::{same_value, IniDoc, IniMap};
-use crate::machines::{self, find_games, is_pce_marker, machine_of, port_exe, shared_keys};
+use crate::machines::{self, find_games, is_pce_marker, machine_of, new_name, old_name, port_exe, shared_keys};
 use crate::meta::{clean_title, Meta};
 use crate::origin;
 use serde::{Deserialize, Serialize};
@@ -89,6 +89,10 @@ pub struct Config {
     /// Ports' details changed by hand, by game id: only what differs from what PortBox knows by itself.
     #[serde(default)]
     pub port_details: BTreeMap<String, Details>,
+    /// Button settings global.ini held under their old names, with their values then, by section ("neogeo/input.p1"). Ports kept
+    /// these as if they were their own (`migrate_global`, `defaults_of`).
+    #[serde(default, skip_serializing_if = "IniMap::is_empty")]
+    pub button_leftovers: IniMap,
 }
 
 /// What a tile and a panel say of a port. The platform here is only a name: which settings reach it does not change.
@@ -143,6 +147,7 @@ impl Default for Config {
             platform_moves: BTreeMap::new(),
             platform_names: BTreeMap::new(),
             port_details: BTreeMap::new(),
+            button_leftovers: IniMap::new(),
         }
     }
 }
@@ -648,11 +653,85 @@ pub fn global_for(global: &IniMap, family: &str, board: &str) -> IniMap {
     out
 }
 
+/// The platform of the port whose settings.ini this is ("" when no port's program lies beside it).
+fn family_of(settings: &Path) -> String {
+    settings.parent().and_then(port_exe).map_or(String::new(), |e| machine_of(&e).family)
+}
+
+/// Settings with every button under the name its port writes now; where both names are there, the new one counts.
+fn with_new_names(family: &str, mut m: IniMap) -> IniMap {
+    for (section, keys) in &mut m {
+        let old: Vec<(String, String)> = keys.keys().filter_map(|k| new_name(family, section, k).map(|n| (k.clone(), n))).collect();
+        for (k, n) in old {
+            let v = keys.remove(&k).unwrap();
+            keys.entry(n).or_insert(v);
+        }
+    }
+    m
+}
+
+/// The name a port's settings.ini has for a setting: a button's old one where the file still has only that.
+fn name_in(doc: &IniDoc, family: &str, section: &str, key: &str) -> String {
+    match old_name(family, section, key) {
+        Some(old) if doc.get(section, key).is_none() && doc.get(section, &old).is_some() => old,
+        _ => key.to_string(),
+    }
+}
+
+/// Give the buttons in global.ini the names the ports write now. Under the old names a port took a global button for its own:
+/// it read `pad.A`, wrote `pad.B1`, and `restore_overrides` found no `pad.A` to put back. Their values are noted in portbox.json,
+/// so a port that still has one is not taken to have chosen it.
+pub fn migrate_global(state: &AppState) -> Result<(), String> {
+    let mut doc = global_doc(state)?;
+    let mut found = IniMap::new();
+    for (section, keys) in doc.to_map() {
+        let Some((family, s)) = section.split_once('/') else { continue };
+        for (k, v) in &keys {
+            if let Some(n) = new_name(family, s, k) {
+                doc.rename(&section, k, &n);
+                found.entry(section.clone()).or_default().insert(n, v.clone());
+            }
+        }
+    }
+    if found.is_empty() {
+        return Ok(());
+    }
+    let mut cfg = state.config()?;
+    for (s, keys) in found {
+        cfg.button_leftovers.entry(s).or_default().extend(keys);
+    }
+    state.save_config(&cfg)?;
+    doc.save(&state.data.join("global.ini")).map_err(|e| format!("data\\global.ini cannot be written: {e}"))
+}
+
+/// A port's defaults, for telling what was chosen in it. A button that still has the value an old global one left there counts as
+/// not chosen.
+pub fn defaults_of(state: &AppState, g: &Game) -> IniMap {
+    let mut out = port_defaults(&g.family, &g.board);
+    let left = state.config().map(|c| c.button_leftovers).unwrap_or_default();
+    let now = with_new_names(&g.family, IniDoc::load(&g.exe.with_file_name("settings.ini")).to_map());
+    for (section, keys) in &left {
+        let Some(s) = section.split_once('/').filter(|s| s.0 == g.family).map(|s| s.1) else { continue };
+        for (k, v) in keys {
+            if now.get(s).and_then(|m| m.get(k)).map_or(false, |n| same_value(n, v)) {
+                out.entry(s.into()).or_default().insert(k.clone(), v.clone());
+            }
+        }
+    }
+    // What every port's rewind started with before its runner was replaced (December 2026); a port first started then keeps it.
+    const OLD_REWIND: [(&str, &str); 3] = [("enabled", "1"), ("depth", "60"), ("interval", "6")];
+    if now.get("rewind").map_or(false, |m| OLD_REWIND.iter().all(|(k, v)| m.get(*k).map_or(false, |x| x == v))) {
+        out.entry("rewind".into()).or_default().extend(OLD_REWIND.map(|(k, v)| (k.to_string(), v.to_string())));
+    }
+    out
+}
+
 /// The settings the player chose for a game while a global one was in force, in its menu or its panel, each with the value it
 /// had then. A port writes every setting it has, so its settings.ini alone does not tell a default that was chosen from one
 /// that was never touched.
 pub fn own_settings(settings: &Path) -> IniMap {
-    fs::read_to_string(settings.with_file_name(OWN_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default()
+    let own = fs::read_to_string(settings.with_file_name(OWN_FILE)).ok().and_then(|t| serde_json::from_str(&t).ok()).unwrap_or_default();
+    with_new_names(&family_of(settings), own)
 }
 
 fn save_own_settings(settings: &Path, mut own: IniMap) -> std::io::Result<()> {
@@ -705,9 +784,11 @@ pub fn apply_overrides(settings: &Path, global: &IniMap, defaults: &IniMap) -> R
     let mut doc = IniDoc::load(settings);
     let mut entries = Vec::new();
     let own = own_settings(settings);
+    let family = family_of(settings);
     for (section, keys) in global {
         for (k, v) in keys {
-            let original = doc.get(section, k);
+            let name = name_in(&doc, &family, section, k);
+            let original = doc.get(section, &name);
             if port_wins(&own, defaults, section, k, original.as_deref()) {
                 continue;
             }
@@ -715,7 +796,7 @@ pub fn apply_overrides(settings: &Path, global: &IniMap, defaults: &IniMap) -> R
                 continue;
             }
             entries.push(RestoreEntry { section: section.clone(), key: k.clone(), original, applied: v.clone() });
-            doc.set(section, k, v);
+            doc.set(section, &name, v);
         }
     }
     if entries.is_empty() {
@@ -738,15 +819,19 @@ pub fn restore_overrides(settings: &Path) {
     let mut doc = IniDoc::load(settings);
     let mut own = own_settings(settings);
     let mut chosen = false;
+    let family = family_of(settings);
     for e in &entries {
-        let current = doc.get(&e.section, &e.key);
+        // The port may have written a button under its new name since.
+        let key = new_name(&family, &e.section, &e.key).unwrap_or_else(|| e.key.clone());
+        let name = name_in(&doc, &family, &e.section, &key);
+        let current = doc.get(&e.section, &name);
         if current.as_deref().map_or(true, |c| same_value(c, &e.applied)) {
             match &e.original {
-                Some(v) => doc.set(&e.section, &e.key, v),
-                None => doc.remove(&e.section, &e.key),
+                Some(v) => doc.set(&e.section, &name, v),
+                None => doc.remove(&e.section, &name),
             }
         } else if let Some(c) = current {
-            own.entry(e.section.clone()).or_default().insert(e.key.clone(), c);
+            own.entry(e.section.clone()).or_default().insert(key, c);
             chosen = true;
         }
     }
@@ -861,6 +946,7 @@ fn global_doc(state: &AppState) -> Result<IniDoc, String> {
 
 /// The global layer as global.ini holds it now, edits by hand included: absent keys are "use each game's setting".
 pub fn read_global(state: &AppState) -> Result<IniMap, String> {
+    migrate_global(state)?;
     global_doc(state).map(|d| d.to_map())
 }
 
@@ -895,7 +981,7 @@ pub fn get_game_settings(state: &AppState, id: String) -> Result<IniMap, String>
     if g.family == "pc" {
         return Ok(IniMap::new()); // a PC game's settings are its own business
     }
-    Ok(IniDoc::load(&g.exe.with_file_name("settings.ini")).to_map())
+    Ok(with_new_names(&g.family, IniDoc::load(&g.exe.with_file_name("settings.ini")).to_map()))
 }
 
 /// Change some of a game's own settings (a value of "" removes the key: the port's default).
@@ -912,11 +998,12 @@ pub fn set_game_settings(state: &AppState, id: String, values: IniMap) -> Result
     let mut own = own_settings(&path);
     for (section, keys) in &values {
         for (k, v) in keys {
+            let name = name_in(&doc, &g.family, section, k);
             if v.is_empty() {
-                doc.remove(section, k);
+                doc.remove(section, &name);
                 own.get_mut(section).map(|m| m.remove(k)); // the global one again, if there is one
             } else {
-                doc.set(section, k, v);
+                doc.set(section, &name, v);
                 own.entry(section.clone()).or_default().insert(k.clone(), v.clone());
             }
         }
@@ -1551,6 +1638,7 @@ pub fn restore_daily(state: &AppState, day: &str) -> Result<PathBuf, String> {
             let _ = fs::remove_file(state.data.join(f)); // that day had none
         }
     }
+    migrate_global(state)?; // (a copy from before)
     Ok(backup)
 }
 
@@ -1739,6 +1827,7 @@ pub fn import_data(state: &AppState, from: &Path) -> Result<PathBuf, String> {
     if let Some(ui) = ui {
         fs::write(&prefs, ui).map_err(|e| e.to_string())?;
     }
+    migrate_global(state)?; // (an export from before)
     Ok(backup)
 }
 
@@ -1865,7 +1954,7 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
     }
     restore_overrides(&settings); // a launch that never finished
     if let Err(e) = first_settings(&settings, &g.family)
-        .and_then(|_| apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &port_defaults(&g.family, &g.board)))
+        .and_then(|_| apply_overrides(&settings, &global_for(&state.global(), &g.family, &g.board), &defaults_of(state, &g)))
     {
         return fail(state, e);
     }
@@ -2042,6 +2131,8 @@ pub fn prepare(state: &AppState) -> bool {
     let Ok(cfg) = state.config() else { return adopted };
     // Written back so a setting added in a newer PortBox (play_button_opacity...) shows in the file, to be edited there.
     let _ = write_json(&file, &cfg);
+    let _ = daily_copy(state, &today()); // as they were before this
+    let _ = migrate_global(state);
     let mut dirs: Vec<PathBuf> = cfg.games.iter().map(PathBuf::from).collect();
     for root in &cfg.ports_dirs {
         dirs.extend(find_games(Path::new(root)));
@@ -2881,6 +2972,172 @@ mod tests {
         }
     }
 
+    /// Every button row has the name the ports write (an old one is read, but never written back), and rewind starts as it does there.
+    #[test]
+    fn the_schema_has_the_ports_names_and_defaults() {
+        let schema = crate::schema::Schema::load();
+        for (family, buttons) in [("neogeo", "B1 B2 B3 B4 Start Coin Up Down Left Right X1 X2 X3 X4"), ("nes", "B1 B2 Coin Start"), ("snes", "B1 B2 B3 B4 B5 B6 Coin Start")] {
+            let d = port_defaults(family, family);
+            for b in buttons.split(' ') {
+                for p in ["input.p1", "input.p2"] {
+                    assert!(d[p].contains_key(&format!("key.{b}")) && d[p].contains_key(&format!("pad.{b}")), "{family} {b}");
+                }
+            }
+            let f = schema.family(family);
+            for c in f.own.iter().chain(&f.common).chain(f.boards.values().flatten()) {
+                for r in &c.rows {
+                    assert_eq!(new_name(family, &r.s, &r.k), None, "{family} {}", r.label);
+                    if let Some(p) = &r.pad {
+                        assert_eq!(new_name(family, &p.s, &p.k), None, "{family} {}", r.label);
+                    }
+                }
+            }
+        }
+        assert_eq!(port_defaults("neogeo", "neogeo")["input.p1"]["pad.B2"], "button:0");
+        assert_eq!(port_defaults("snes", "snes")["input.p1"]["pad.B5"], "button:9");
+        assert_eq!(port_defaults("cps", "cps3")["input.p1"]["pad.B1"], "button:0");
+        for (family, board, want) in [("neogeo", "neogeo", ["0", "10", "60"]), ("cps", "cps2", ["0", "10", "60"]), ("typex", "typex", ["0", "10", "60"]),
+            ("nes", "nes", ["1", "10", "60"]), ("snes", "snes", ["1", "10", "60"]), ("genesis", "genesis", ["1", "60", "6"])] {
+            let d = port_defaults(family, board);
+            assert_eq!(["enabled", "depth", "interval"].map(|k| d["rewind"][k].as_str()), want, "{family}");
+        }
+        // A, B and C are the Genesis ports' own names.
+        assert_eq!(new_name("genesis", "input.p1", "pad.A"), None);
+        assert_eq!(new_name("snes", "rapid_fire", "X").as_deref(), Some("B3"));
+        assert_eq!(new_name("neogeo", "dips", "A"), None);
+    }
+
+    /// A Neo Geo port in the library, its settings.ini holding `ini`.
+    fn neogeo_port(s: &AppState, ini: &str) -> (Game, PathBuf) {
+        let dir = s.data.join("ports").join("Metal Slug");
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("NeoGeoPort.exe"), b"").unwrap();
+        fs::write(dir.join("settings.ini"), ini).unwrap();
+        let g = make_game(s, &dir, true).unwrap();
+        s.games.lock().unwrap().insert(g.id.clone(), g.clone());
+        (g, dir.join("settings.ini"))
+    }
+
+    #[test]
+    fn old_button_names_in_global_ini_are_renamed() {
+        let s = test_state("names");
+        write_json(&s.data.join("portbox.json"), &Config::default()).unwrap();
+        let file = s.data.join("global.ini");
+        fs::write(&file, "# mine\n[neogeo/input.p1]\npad.A = button:3 ; top\npad.Select = button:4\npad.Start = button:6\n\n[genesis/input.p1]\npad.A = button:2\n\n[snes/rapid_fire]\nX = 20\nB3 = 15\n").unwrap();
+        let g = read_global(&s).unwrap();
+        assert_eq!(g["neogeo/input.p1"], [("pad.B1", "button:3"), ("pad.Coin", "button:4"), ("pad.Start", "button:6")].map(|(k, v)| (k.to_string(), v.to_string())).into());
+        assert_eq!(g["genesis/input.p1"]["pad.A"], "button:2");
+        assert_eq!(g["snes/rapid_fire"], [("B3".to_string(), "15".to_string())].into(), "the new name counts where both are there");
+        let text = fs::read_to_string(&file).unwrap();
+        assert!(text.starts_with("# mine") && text.contains("pad.B1 = button:3    ; top"), "{text}");
+        assert_eq!(s.config().unwrap().button_leftovers["neogeo/input.p1"]["pad.B1"], "button:3");
+        // Once is enough: nothing is written again.
+        let before = (text, fs::read_to_string(s.data.join("portbox.json")).unwrap());
+        read_global(&s).unwrap();
+        assert_eq!(before, (fs::read_to_string(&file).unwrap(), fs::read_to_string(s.data.join("portbox.json")).unwrap()));
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// A button an old global setting left in a port follows Settings again; one chosen in the port wins.
+    #[test]
+    fn buttons_left_in_a_port_follow_settings_again() {
+        let s = test_state("left");
+        write_json(&s.data.join("portbox.json"), &Config::default()).unwrap();
+        fs::write(s.data.join("global.ini"), "[neogeo/input.p1]\npad.A = button:3\npad.B = button:1\n").unwrap();
+        let (g, ini) = neogeo_port(&s, "[input.p1]\npad.B1 = button:3\npad.B2 = button:9\n");
+        let old = read_global(&s).unwrap();
+        let mut new = old.clone();
+        for k in ["pad.B1", "pad.B2"] { new.get_mut("neogeo/input.p1").unwrap().insert(k.into(), "button:10".into()); }
+        change_global(&s, &old, &new).unwrap();
+        let pads = || { let d = IniDoc::load(&ini); ["pad.B1", "pad.B2"].map(|k| d.get("input.p1", k).unwrap()) };
+        let launch = || apply_overrides(&ini, &global_for(&s.global(), "neogeo", "neogeo"), &defaults_of(&s, &g)).unwrap();
+        launch();
+        assert_eq!(pads(), ["button:10", "button:9"]);
+        restore_overrides(&ini);
+        assert_eq!(pads(), ["button:3", "button:9"]);
+        // Rewind as an older runner left it is no choice either; changed in one place, it is.
+        for (own, wins) in [("enabled = 1\ndepth = 60\ninterval = 6", false), ("enabled = 0\ndepth = 10\ninterval = 60", false), ("enabled = 1\ndepth = 10\ninterval = 60", true)] {
+            let (g, ini) = neogeo_port(&s, &format!("[rewind]\n{own}\n"));
+            let on = IniDoc::load(&ini).get("rewind", "enabled");
+            assert_eq!(port_wins(&IniMap::new(), &defaults_of(&s, &g), "rewind", "enabled", on.as_deref()), wins, "{own}");
+        }
+        fs::write(&ini, "[input.p1]\npad.B1 = button:3\npad.B2 = button:9\n").unwrap();
+        // Chosen in the port during a game: kept at the next launch.
+        launch();
+        let mut d = IniDoc::load(&ini);
+        d.set("input.p1", "pad.B1", "button:2");
+        d.save(&ini).unwrap();
+        restore_overrides(&ini);
+        launch();
+        assert_eq!(pads(), ["button:2", "button:9"]);
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// A file from an older runner keeps its names, unless the port writes the new ones while it runs.
+    #[test]
+    fn a_port_with_old_button_names() {
+        let s = test_state("oldport");
+        write_json(&s.data.join("portbox.json"), &Config::default()).unwrap();
+        fs::write(s.data.join("global.ini"), "[neogeo/input.p1]\npad.B1 = button:10\n").unwrap();
+        let (g, ini) = neogeo_port(&s, "[input.p1]\npad.A = button:2\npad.B = button:0\n");
+        let map = || IniDoc::load(&ini).to_map()["input.p1"].clone();
+        let launch = || apply_overrides(&ini, &global_for(&s.global(), "neogeo", "neogeo"), &defaults_of(&s, &g)).unwrap();
+        launch();
+        assert_eq!(map()["pad.A"], "button:10");
+        assert!(!map().contains_key("pad.B1"));
+        restore_overrides(&ini);
+        assert_eq!(map()["pad.A"], "button:2");
+        launch();
+        fs::write(&ini, "[input.p1]\npad.B1 = button:10\npad.B2 = button:0\n").unwrap();
+        restore_overrides(&ini);
+        assert_eq!(map()["pad.B1"], "button:2", "put back under the name the port has now");
+        // Its panel: new names shown, the file's own written.
+        fs::write(&ini, "[input.p1]\npad.A = button:2\n").unwrap();
+        assert_eq!(get_game_settings(&s, g.id.clone()).unwrap()["input.p1"]["pad.B1"], "button:2");
+        set_game_settings(&s, g.id.clone(), [("input.p1".to_string(), [("pad.B1".to_string(), "button:7".to_string())].into())].into()).unwrap();
+        assert_eq!(map(), [("pad.A".to_string(), "button:7".to_string())].into());
+        assert_eq!(get_own_settings(&s, &g.id)["input.p1"]["pad.B1"], "button:7");
+        // A restore file from before the names changed.
+        fs::write(ini.with_file_name(OWN_FILE), "{}").unwrap();
+        fs::write(&ini, "[input.p1]\npad.B1 = button:10\n").unwrap();
+        fs::write(ini.with_file_name(RESTORE_FILE), r#"[{"section":"input.p1","key":"pad.A","original":null,"applied":"button:10"}]"#).unwrap();
+        restore_overrides(&ini);
+        assert!(IniDoc::load(&ini).get("input.p1", "pad.B1").is_none());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// cargo test real_settings -- --ignored --nocapture: what the real ports' settings.ini files have otherwise than the schema. Of each
+    /// setting, the value most ports hold: one or two ports may just have had it changed.
+    #[test]
+    #[ignore]
+    fn real_settings() {
+        let cfg: Config = read_json(&std::env::current_dir().unwrap().join("data").join("portbox.json")).unwrap();
+        let mut dirs: std::collections::BTreeSet<PathBuf> = cfg.games.iter().map(PathBuf::from).collect();
+        for r in &cfg.ports_dirs { dirs.extend(find_games(Path::new(r))) }
+        let mut held: BTreeMap<(String, String), (usize, BTreeMap<String, BTreeMap<String, usize>>)> = BTreeMap::new();
+        for exe in dirs.iter().filter_map(|d| port_exe(d)) {
+            let (m, ini) = (machine_of(&exe), exe.with_file_name("settings.ini"));
+            if !ini.is_file() { continue }
+            let h = held.entry((m.family, m.board)).or_default();
+            h.0 += 1;
+            for (s, keys) in IniDoc::load(&ini).to_map() {
+                for (k, v) in keys { *h.1.entry(format!("{s}.{k}")).or_default().entry(v).or_default() += 1; }
+            }
+        }
+        for ((family, board), (n, held)) in held {
+            println!("{board}: {n} ports");
+            for (s, keys) in port_defaults(&family, &board) {
+                for (k, def) in keys {
+                    match held.get(&format!("{s}.{k}")).and_then(|v| v.iter().max_by_key(|v| v.1)) {
+                        None => println!("  {s}.{k}: in no port"),
+                        Some((v, c)) if !same_value(v, &def) => println!("  {s}.{k}: {v} in {c}, the schema has {def}"),
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
     /// The whole launch path with machine-scoped settings, as `launch` runs it: a global.ini like the Settings page
     /// writes, loaded the way `state.global()` loads it, then `global_for` + `apply_overrides` for one machine. The
     /// machine's scoped sections must reach the game's settings.ini, other machines' must not, and quitting restores.
@@ -2889,24 +3146,24 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("pb-scoped-{}", std::process::id()));
         fs::create_dir_all(&dir).unwrap();
         let global_ini = dir.join("global.ini");
-        fs::write(&global_ini, "[nes/input.p1]\npad.A = button:2\nkey.Select = 56\n\n[snes/console]\nno_sprite_limit = 1\n\n[cps2/board]\nfast_timing = 1\n").unwrap();
+        fs::write(&global_ini, "[nes/input.p1]\npad.B1 = button:2\nkey.Coin = 56\n\n[snes/console]\nno_sprite_limit = 1\n\n[cps2/board]\nfast_timing = 1\n").unwrap();
         let global = IniDoc::load(&global_ini).to_map(); // exactly state.global()
 
         // A NES port's own settings.ini, holding values that differ from the global layer.
         let settings = dir.join("settings.ini");
-        fs::write(&settings, "[input.p1]\npad.A = button:0\npad.B = button:1\nkey.Select = 229\n\n[console]\nno_sprite_limit = 0\n").unwrap();
+        fs::write(&settings, "[input.p1]\npad.B1 = button:0\npad.B2 = button:1\nkey.Coin = 229\n\n[console]\nno_sprite_limit = 0\n").unwrap();
 
         apply_overrides(&settings, &global_for(&global, "nes", "nes"), &IniMap::new()).unwrap();
         let during = IniDoc::load(&settings).to_map();
-        assert_eq!(during["input.p1"]["pad.A"], "button:2", "the machine's scoped binding reaches the game");
-        assert_eq!(during["input.p1"]["key.Select"], "56");
-        assert_eq!(during["input.p1"]["pad.B"], "button:1", "a key global leaves out keeps the game's own");
+        assert_eq!(during["input.p1"]["pad.B1"], "button:2", "the machine's scoped binding reaches the game");
+        assert_eq!(during["input.p1"]["key.Coin"], "56");
+        assert_eq!(during["input.p1"]["pad.B2"], "button:1", "a key global leaves out keeps the game's own");
         assert_eq!(during["console"]["no_sprite_limit"], "0", "another machine's scoped section does not leak in");
 
         restore_overrides(&settings); // quitting
         let after = IniDoc::load(&settings).to_map();
-        assert_eq!(after["input.p1"]["pad.A"], "button:0");
-        assert_eq!(after["input.p1"]["key.Select"], "229");
+        assert_eq!(after["input.p1"]["pad.B1"], "button:0");
+        assert_eq!(after["input.p1"]["key.Coin"], "229");
         assert!(!dir.join(RESTORE_FILE).exists());
         let _ = fs::remove_dir_all(dir);
     }

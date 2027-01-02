@@ -67,6 +67,32 @@ pub fn shared_keys(family: &str) -> Option<&'static [(&'static str, &'static str
     }
 }
 
+/// What the NES, SNES and Neo Geo ports once called their buttons in settings.ini, with the names they write now (still read by
+/// their runner, never written). tools/schema.js `ids` has the same list.
+fn old_buttons(family: &str) -> &'static [(&'static str, &'static str)] {
+    match family {
+        "neogeo" => &[("A", "B1"), ("B", "B2"), ("C", "B3"), ("D", "B4"), ("Select", "Coin"), ("AB", "X1"), ("CD", "X2"), ("BC", "X3"), ("ABC", "X4")],
+        "nes" => &[("A", "B1"), ("B", "B2"), ("Select", "Coin")],
+        "snes" => &[("A", "B1"), ("B", "B2"), ("X", "B3"), ("Y", "B4"), ("L", "B5"), ("R", "B6"), ("Select", "Coin")],
+        _ => &[],
+    }
+}
+
+/// A button setting under its other name: the one written now for an old one (`now`), or the old one for that.
+fn other_name(family: &str, section: &str, key: &str, now: bool) -> Option<String> {
+    let (kind, button) = match key.split_once('.') {
+        Some((k @ ("key" | "pad" | "rapid"), b)) if section.starts_with("input.p") => (Some(k), b),
+        None if section == "rapid_fire" => (None, key),
+        _ => return None,
+    };
+    let (old, new) = old_buttons(family).iter().find(|(old, new)| button == if now { *old } else { *new })?;
+    let b = if now { new } else { old };
+    Some(kind.map_or(b.to_string(), |k| format!("{k}.{b}")))
+}
+/// The name written now for a button setting under its old one ("pad.A" -> "pad.B1"); None for any other.
+pub fn new_name(family: &str, section: &str, key: &str) -> Option<String> { other_name(family, section, key, true) }
+pub fn old_name(family: &str, section: &str, key: &str) -> Option<String> { other_name(family, section, key, false) }
+
 /// Is this port's "program" the PC Engine marker (launched through the script) rather than an exe?
 pub fn is_pce_marker(p: &Path) -> bool {
     p.file_name().map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case(PCE_MARKER))
