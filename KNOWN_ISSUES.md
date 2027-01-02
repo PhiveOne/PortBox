@@ -90,8 +90,6 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
   end of the frame. Seen with scripted key presses, not by hand.
 - **A long choice is cut short in a game's panel.** "VRR (G-Sync / FreeSync)" ends in "..." there; the box is 180 wide
   (`setting_row` in `settings.rs`), and 230 on the Settings page, where it fits.
-- **A tile no longer shows the game's full title under the mouse.** The old one gave the full name, with its region or set.
-  It is still in the game's panel.
 
 ### 10. A NES or SNES port first started from PortBox had rewind off: fixed, to be confirmed
 
@@ -120,6 +118,15 @@ No ROMs, saves, exports or anything from `data\` go in here; refer to them by wh
 - **Next:** change a Neo Geo button in Settings, play, and see that it applies; change one in the Esc menu, and see that it stays at the next
   launch. Then move to Resolved.
 
+### 12. Window scale and stick deadzone from Settings did not reach some platforms: fixed, to be confirmed
+
+- **Symptom:** the window scale in Settings did nothing for most of the newer platforms' ports; the stick deadzone for the light gun ports.
+- **Found:** `assets/schema.json` had a scale of 3 and a deadzone of 25 for all, and those runners start with 2 and 12: the value counted as the
+  port's own. Also, a port first started from PortBox could start at another scale than it does by itself.
+- **Fixed 1 Jan 2027:** `defs` per family in `tools/schema.js`; `first_settings` takes the scale from the schema.
+- **Checked:** the tests `the_schema_has_the_ports_names_and_defaults` and the one of first starts; not with a game running.
+- **Next:** set a window scale for such a platform, start a port whose own was never changed, and see that it applies.
+
 ## Not verified yet
 
 The program was tested under Wine and with stand-in ports before it came here. These have not been confirmed on Windows; move each
@@ -132,6 +139,9 @@ to Resolved, or open an entry, once tried.
   than being ended after five seconds. (0.3.0)
 - Starting PortBox a second time: that Windows lets the open window come to the front, also when minimized (`single.rs`). (0.3.0)
 - Daily copies: one folder a day in `data\backups\daily`, named by this PC's own date, and *Go back...*. (0.3.0)
+- New on 1 Jan 2027, written or tried with stand-ins only: a controller in Settings, panels, lists and dialogs; a picture dropped or pasted as a title
+  screen; PC games that need administrator rights, `.lnk` and `steam://` ones, and a real launcher; *Find it…* and folders found after an import
+  on another PC; *Saves…* with real saves. Tried in a test copy of a library of 733 games and seen to work: everything else in the window.
 - Key capture with a keyboard layout that has AltGr: it may be taken as left Ctrl, which Windows sends first.
 - A PC without working OpenGL (Remote Desktop, some virtual machines): the window may not open at all.
 

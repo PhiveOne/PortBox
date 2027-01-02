@@ -67,9 +67,6 @@ impl Schema {
         let f = self.family(family);
         let mut cats: Vec<Cat> = f.common.iter().cloned().map(|mut c| { c.scope.clear(); c }).collect();
         cats.extend(f.boards.get(board).unwrap_or(&f.own).iter().cloned());
-        if family == "typex" { // its runner starts in a smaller window than the others
-            for r in cats.iter_mut().flat_map(|c| &mut c.rows).filter(|r| r.s == "video" && r.k == "window_scale") { r.def = "2".into(); }
-        }
         cats
     }
     pub fn key_name(&self, v: &str) -> String {

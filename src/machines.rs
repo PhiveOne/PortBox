@@ -34,6 +34,12 @@ const KNOWN: &[(&str, &str, &str, &str, &str)] = &[
     ("ajaxport.exe", "ajax", "Konami", "ajax", "Konami"),
     ("stvport.exe", "stv", "Sega ST-V", "stv", "ST-V"),
     ("typexport.exe", "typex", "Taito Type X", "typex", "Type X"), // taitox2-recomp-fork (Type X and Type X2 games)
+    ("cv1000port.exe", "cv1000", "Cave CV1000", "cv1000", "CV1000"),
+    ("model2port.exe", "model2", "Sega Model 2", "model2", "Model 2"),
+    ("atomiswaveport.exe", "atomiswave", "Sammy Atomiswave", "atomiswave", "Atomiswave"),
+    ("globalvrport.exe", "globalvr", "Global VR", "globalvr", "Global VR"),
+    ("nmk16port.exe", "nmk16", "NMK16", "nmk16", "NMK16"),
+    ("blktigerport.exe", "blktiger", "Capcom Black Tiger", "blktiger", "Black Tiger"),
     (PCE_MARKER, "pce", "PC Engine", "pce", "PC Engine"),
 ];
 
@@ -51,7 +57,10 @@ pub fn shared_keys(family: &str) -> Option<&'static [(&'static str, &'static str
     match family {
         "pce" => Some(&[
             ("video", "fullscreen"), ("video", "window_scale"), ("video", "pacing_mode"),
-            ("video", "perf_overlay"), ("video", "perf_overlay_position"), ("audio", "enabled"), ("audio", "volume"),
+            ("video", "perf_overlay"), ("video", "perf_overlay_position"), ("video", "shader"),
+            ("video", "shader_scanline"), ("video", "shader_mask"), ("video", "shader_grid"), ("video", "shader_vignette"),
+            ("video", "shader_brightness"), ("video", "shader_saturation"), ("video", "softness"), ("video", "persistence"),
+            ("audio", "enabled"), ("audio", "volume"),
             ("menu", "opacity"), ("menu", "mouse_hide"),
             // [controller.states], as every other runner has it (pause and overlay: the PC Engine's own two hotkeys)
             ("controller.states", "enabled"), ("controller.states", "activation"), ("controller.states", "load_hold"),
@@ -99,7 +108,11 @@ pub fn is_pce_marker(p: &Path) -> bool {
 }
 
 pub fn machine_of(exe: &Path) -> Machine {
-    let name = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let mut name = exe.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    // A program with the game's name: what lies beside it, and what it says itself, tell the platform.
+    if !name.ends_with("port.exe") && name != PCE_MARKER {
+        if let Some(n) = named_after_game(exe) { name = n.into(); }
+    }
     if let Some(&(_, f, fname, b, bname)) = KNOWN.iter().find(|k| k.0 == name) {
         return Machine { family: f.into(), family_name: fname.into(), board: b.into(), board_name: bname.into() };
     }
@@ -118,10 +131,46 @@ fn is_port_exe(p: &Path) -> bool {
         })
 }
 
+/// What a port's runner calls itself in its program ("usage: ... (CPS-2 recompilation)"), and the name that program has unless it
+/// was named after its game.
+const SAYS: &[(&str, &str)] = &[
+    ("(Neo Geo recompilation)", "neogeoport.exe"), ("(CPS-1 recompilation)", "cps1port.exe"), ("(CPS-2 recompilation)", "cps2port.exe"),
+    ("(CPS-3 recompilation)", "cps3port.exe"), ("(Toaplan recompilation)", "toaplanport.exe"), ("(Konami Ajax recompilation)", "ajaxport.exe"),
+    ("(Sega ST-V recompilation)", "stvport.exe"), ("(Cave CV1000 board recompilation)", "cv1000port.exe"), ("(Model 2 recompilation)", "model2port.exe"),
+    ("(Sammy Atomiswave board recompilation)", "atomiswaveport.exe"), ("(NMK16 recompilation)", "nmk16port.exe"),
+    ("(Capcom Black Tiger board recompilation)", "blktigerport.exe"), ("(NES recompilation)", "nesport.exe"), ("(SNES recompilation)", "snesport.exe"),
+    ("GenesisPort", "genesisport.exe"),
+];
+/// The game's data a port has beside its program.
+const DATA: [&str; 6] = ["board.pack", "disc.txt", "game.nes", "game.sfc", "rom.bin", "port.args"];
+
+/// The platform's usual program name for a port whose program is named after its game ("Metal Slug.exe"), which the recompiler apps
+/// can do; None for any other program. What a program says is read once while it stays the same: it can be 20 MB.
+fn named_after_game(exe: &Path) -> Option<&'static str> {
+    type Read = std::collections::HashMap<PathBuf, ((u64, Option<std::time::SystemTime>), Option<&'static str>)>;
+    static READ: std::sync::Mutex<Option<Read>> = std::sync::Mutex::new(None);
+    if !exe.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe")) { return None }
+    let data = DATA.iter().find(|d| exe.with_file_name(d).is_file())?;
+    if *data == "port.args" {
+        return exe.with_file_name("game.pce").is_file().then_some("pceport.exe");
+    }
+    let m = fs::metadata(exe).ok()?;
+    let mark = (m.len(), m.modified().ok());
+    if let Some(r) = READ.lock().unwrap().get_or_insert_default().get(exe).filter(|r| r.0 == mark) { return r.1 }
+    let b = fs::read(exe).ok()?;
+    let holds = |t: &str| b.windows(t.len()).any(|w| w == t.as_bytes());
+    let is = SAYS.iter().filter(|s| (s.1 == "genesisport.exe") == (*data == "rom.bin")).find(|s| holds(s.0)).map(|s| s.1);
+    READ.lock().unwrap().get_or_insert_default().insert(exe.to_path_buf(), (mark, is));
+    is
+}
+
 fn exe_in(dir: &Path) -> Option<PathBuf> {
-    let mut found: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| is_port_exe(p)).collect();
+    let all: Vec<PathBuf> = fs::read_dir(dir).ok()?.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("exe"))).collect();
+    let mut found: Vec<PathBuf> = all.iter().filter(|p| is_port_exe(p)).cloned().collect();
     found.sort();
-    found.into_iter().next()
+    if let Some(f) = found.into_iter().next() { return Some(f) }
+    // Only where it is the folder's one program: a game's own folder may hold any.
+    match &all[..] { [one] if named_after_game(one).is_some() => Some(one.clone()), _ => None }
 }
 
 /// The port's program, in either layout: as the recompiler leaves it (`<Title>/b/Release/` or `<Title>/Release/`) or as
@@ -219,5 +268,41 @@ mod tests {
         assert!(port_exe(&root.join("Neo").join("Metal Slug")).is_some());
         assert_eq!(find_games(&cleaned), vec![cleaned.clone()]);
         let _ = fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn a_port_named_after_its_game() {
+        let root = std::env::temp_dir().join(format!("pb-named-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&root);
+        let make = |name: &str, data: &[&str], says: &str| {
+            let d = root.join(name);
+            fs::create_dir_all(&d).unwrap();
+            for f in data { fs::write(d.join(f), b"x").unwrap(); }
+            fs::write(d.join(format!("{name}.exe")), format!("MZ....{says}....")).unwrap();
+            port_exe(&d).map(|e| machine_of(&e).board)
+        };
+        assert_eq!(make("Metal Slug", &["board.pack"], "%s (Neo Geo recompilation)").as_deref(), Some("neogeo"));
+        assert_eq!(make("Strider", &["board.pack"], "%s (CPS-1 recompilation)").as_deref(), Some("cps1"));
+        assert_eq!(make("F-Zero", &["game.sfc"], "%s (SNES recompilation)").as_deref(), Some("snes"));
+        assert_eq!(make("Columns", &["rom.bin"], "GenesisPort").as_deref(), Some("genesis"));
+        assert_eq!(make("Raiden", &["port.args", "game.pce"], "").as_deref(), Some("pce"));
+        // Any other program is not a port, nor is one that only speaks of a recompiler.
+        assert_eq!(make("Doom", &["rom.bin"], "nothing"), None);
+        assert_eq!(make("Quake", &[], "(NES recompilation)"), None);
+        assert_eq!(find_games(&root).len(), 5);
+        let _ = fs::remove_dir_all(root);
+    }
+
+    /// `shared_keys` and tools/schema.js `MACHINES.pce.shared` are kept the same by hand.
+    #[test]
+    fn the_pc_engines_shared_keys_match_the_schema() {
+        let s = crate::schema::Schema::load();
+        let mut rows = std::collections::BTreeSet::new();
+        for r in s.family("pce").common.iter().flat_map(|c| &c.rows) {
+            if !r.s.is_empty() { rows.insert((r.s.clone(), r.k.clone())); }
+            if let Some(p) = &r.pad { rows.insert((p.s.clone(), p.k.clone())); }
+        }
+        let keys = shared_keys("pce").unwrap().iter().map(|k| (k.0.to_string(), k.1.to_string())).collect();
+        assert_eq!(rows, keys);
     }
 }

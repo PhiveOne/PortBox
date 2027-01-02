@@ -25,6 +25,8 @@ const SDL_KEY_NAMES = (() => {
     NumpadEnter: 'Keypad Enter', Backquote: '`', Minus: '-', Equal: '=', Comma: ',', Period: '.', Slash: '/',
     Semicolon: ';', Quote: "'", BracketLeft: '[', BracketRight: ']', Backslash: '\\' };
   const n = {};
+  // (the Model 2, Type X and Global VR ports take mouse buttons as keys: 1000 and the button's SDL number)
+  Object.assign(n, { 1001: 'Left mouse', 1002: 'Middle mouse', 1003: 'Right mouse', 1004: 'Mouse 4', 1005: 'Mouse 5' });
   for (const [code, sc] of Object.entries(SDL_KEYS)) {
     n[sc] = pretty[code] || code.replace(/^Key/, '').replace(/^Digit/, '').replace(/^Numpad/, 'Keypad ')
       .replace(/Left$/, ' (L)').replace(/Right$/, ' (R)');
@@ -60,7 +62,10 @@ const SHORTCUT_BUTTONS = [['none', 'None'], ['original', 'Original shortcut']].c
 
 const onOff = { type: 'toggle' };
 const BUTTON_LABEL = { AB: 'A + B', CD: 'C + D', BC: 'B + C', ABC: 'A + B + C', B1: 'Button 1', B2: 'Button 2', B3: 'Button 3',
-  B4: 'Button 4', B5: 'Button 5', B6: 'Button 6' };
+  B4: 'Button 4', B5: 'Button 5', B6: 'Button 6', X1: 'Combo 1', X2: 'Combo 2', X3: 'Combo 3', X4: 'Combo 4' };
+// Turning the picture, where a platform's runner can (RH_MENU_ROTATE in its display_features). Not for every game at once.
+const ROTATE = { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
+  opts: [['0', 'None'], ['1', 'Clockwise'], ['2', 'Upside down'], ['3', 'Counter-clockwise']] };
 
 // Each machine's controls, as its runtime/host/input_map.c has them (keys: SDL scancodes; pads: SDL controller binds).
 const CPS_BUTTONS = ['B1', 'B2', 'B3', 'B4', 'B5', 'B6', 'Start', 'Coin', 'Up', 'Down', 'Left', 'Right'];
@@ -82,6 +87,7 @@ const MACHINES = {
     keys: [[22, 7, 9, 10, 40, 34, 82, 81, 80, 79, 0, 0, 0, 0], [95, 97, 89, 91, 88, 35, 96, 90, 92, 94, 0, 0, 0, 0]],
     pad: ['button:2', 'button:0', 'button:3', 'button:1', 'button:6', 'button:4', 'button:11', 'button:12', 'button:13',
       'button:14', 'none', 'none', 'none', 'none'],
+    moreRows: { display: [ROTATE] },
     extra: [{ id: 'options', title: 'Neo Geo Options', rows: [
       { s: 'dips', k: 'region', label: 'Console region', hint: 'Language, and in some games blood and rules', type: 'select', def: '0',
         opts: [['0', 'Japan'], ['1', 'USA'], ['2', 'Europe']] },
@@ -141,7 +147,7 @@ const MACHINES = {
   genesis: {
     buttons: ['Up', 'Down', 'Left', 'Right', 'A', 'B', 'C', 'Start', 'X', 'Y', 'Z', 'Mode'],
     rapid: ['A', 'B', 'C', 'X', 'Y', 'Z'], players: 2,
-    defs: { 'rewind.enabled': '1', 'rewind.depth': '60', 'rewind.interval': '6' },
+    defs: { 'rewind.enabled': '1', 'rewind.depth': '60', 'rewind.interval': '6', 'video.window_scale': '2', 'video.perf_overlay_position': '1' },
     keys: [[82, 81, 80, 79, 29, 27, 6, 40, 4, 22, 7, 42], [12, 14, 13, 15, 17, 16, 54, 229, 24, 18, 19, 56]],
     pad: ['button:11', 'button:12', 'button:13', 'button:14', 'button:1', 'button:0', 'button:2', 'button:6',
       'button:3', 'button:9', 'button:10', 'button:4'],
@@ -152,18 +158,17 @@ const MACHINES = {
     playersBy: { cps3: 2 },
     extra: [
       { id: 'cps1', title: 'CPS-1 Board', scope: 'cps1', rows: [
-        { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
-          opts: [['0', 'None'], ['1', 'Clockwise'], ['2', 'Upside down'], ['3', 'Counter-clockwise']] },
+        ROTATE,
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter II fights and Strider\'s stages shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
       ] },
       { id: 'cps2', title: 'CPS-2 Board', scope: 'cps2', rows: [
-        { s: 'video', k: 'rotate', label: 'Rotate', hint: 'Turns the picture as MAME\'s Rotate does, for a monitor on its side; on top of a vertical game\'s own turn. Best set per game', type: 'select', def: '0',
-          opts: [['0', 'None'], ['1', 'Clockwise'], ['2', 'Upside down'], ['3', 'Counter-clockwise']] },
+        ROTATE,
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'CPS-2 fighting games: fights shown in 16:9, played as on the board; other games ignore it', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
         { s: 'board', k: 'no_spinners', label: 'No spinners', hint: 'Eco Fighters only', ...onOff, def: '0' },
       ] },
       { id: 'cps3', title: 'CPS-3 Board', scope: 'cps3', rows: [
+        ROTATE,
         { s: 'video', k: 'widescreen', label: 'Widescreen (16:9)', hint: 'Street Fighter III: made for it; JoJo, Red Earth: backgrounds only, scenes drawn for 4:3 show bars', ...onOff, def: '0' },
         { s: 'board', k: 'fast_timing', label: 'Less slowdown', hint: 'Off is the arcade board\'s speed, slowdown included', ...onOff, def: '0' },
         { s: 'board', k: 'region', label: 'Region', hint: 'The game\'s language follows it', type: 'select', def: '0',
@@ -179,12 +184,13 @@ const PCE_ACTIONS = [['i', 'I'], ['ii', 'II'], ['select', 'Select'], ['run', 'Ru
   ['down', 'Down'], ['left', 'Left'], ['iii', 'III (6-button pad)'], ['iv', 'IV'], ['v', 'V'], ['vi', 'VI']];
 const PCE_KEYS_P1 = ['29', '27', '225,229', '40', '82', '79', '81', '80', '4', '22', '7', '9'];
 const PCE_PAD_P1 = ['0', '1', '4', '6', '11', '14', '12', '13', '2', '3', '9', '10'];
+const SHADER_KEYS = ['shader', 'shader_scanline', 'shader_mask', 'shader_grid', 'shader_vignette', 'shader_brightness', 'shader_saturation', 'softness', 'persistence'];
 const PCE_PAD_OPTS = [['none', 'None']].concat(PAD_BUTTONS);
 MACHINES.pce = {
   buttons: [], rapid: [], players: 5, keys: [], pad: [],
   // The Global settings that mean the same in its ports (src/machines.rs shared_keys has the same list).
   shared: ['video.fullscreen', 'video.window_scale', 'video.pacing_mode', 'video.perf_overlay',
-    'video.perf_overlay_position', 'audio.enabled', 'audio.volume', 'menu.opacity', 'menu.mouse_hide',
+    'video.perf_overlay_position', ...SHADER_KEYS.map(k => 'video.' + k), 'audio.enabled', 'audio.volume', 'menu.opacity', 'menu.mouse_hide',
     // [controller.states], as every other runner has it; pause and overlay are its own two hotkeys (moreRows).
     ...['enabled', 'activation', 'load_hold', 'menu_key', 'menu', 'save_key', 'save', 'load_key', 'load', 'states_key', 'states',
       'rewind_key', 'rewind', 'ff_key', 'ff', 'fullscreen_key', 'fullscreen', 'pause_key', 'pause', 'overlay_key', 'overlay']
@@ -209,8 +215,6 @@ MACHINES.pce = {
     { id: 'pce-display', title: 'PC Engine Display & Menu', rows: [
       { s: 'video', k: 'display_mode', label: 'Aspect ratio', type: 'select', def: '0',
         opts: [['0', 'Integer scaling'], ['1', 'Square pixels'], ['2', '4:3'], ['3', '16:9']] },
-      { s: 'video', k: 'shader', label: 'Shader', type: 'select', def: '0',
-        opts: [['0', 'Off'], ['1', 'Sharp'], ['2', 'CRT'], ['3', 'Smooth'], ['4', 'LCD'], ['5', 'Monochrome'], ['6', 'CRT with mask']] },
       { s: 'menu', k: 'game_dimming', label: 'Game dimming behind the menu', type: 'range', min: 0, max: 100, step: 1, unit: '%', def: '60' },
       { s: 'rapid_fire', k: 'presses_per_second', label: 'Rapid fire rate', type: 'range', min: 1, max: 30, step: 1, unit: ' /s', def: '10' },
       { s: 'rewind', k: 'enabled', label: 'Rewind on', hint: 'F8 opens it', ...onOff, def: '1' },
@@ -232,7 +236,18 @@ function commonFor(family, scope = '') {
     .filter(c => c.rows.some(r => r.s));
 }
 
-const GENERIC_MACHINE = { buttons: [], rapid: [], players: 0, keys: [], pad: [], extra: [] };
+// Every other arcade platform: one runner (rh_config.c), with the same controls under the same names. A game may start with a
+// layout of its own (the Type X ports do); its port keeps that one, being no default here.
+const ARCADE_BUTTONS = [...CPS_BUTTONS, 'Test', 'Service', 'X1', 'X2', 'X3', 'X4'];
+const GENERIC_MACHINE = {
+  buttons: ARCADE_BUTTONS, rapid: ['B1', 'B2', 'B3', 'B4', 'B5', 'B6'], players: 4,
+  keys: CPS_KEYS.map((k, i) => k.concat(i ? [0, 0] : [73, 74], [0, 0, 0, 0])), pad: CPS_PAD.concat(Array(6).fill('none')),
+  moreRows: { display: [ROTATE] }, extra: [],
+};
+// Those whose runner starts in a smaller window than the others.
+const SMALL = { ...GENERIC_MACHINE, defs: { 'video.window_scale': '2' } };
+Object.assign(MACHINES, { cv1000: SMALL, atomiswave: SMALL, globalvr: { ...SMALL, defs: { ...SMALL.defs, 'input.deadzone': '12' } }, typex: SMALL,
+  model2: { ...SMALL, moreRows: undefined } }); // (its picture is not turned)
 function machineDef(family) { return MACHINES[family] || GENERIC_MACHINE; }
 
 const buttonId = (def, b) => (def.ids && def.ids[b]) || b;
@@ -242,7 +257,7 @@ function playerRows(def, n) {
   const rows = [
     { s, k: 'device', label: 'Input device', type: 'select', def: '3',
       opts: [['0', 'None'], ['1', 'Keyboard'], ['2', 'Controller'], ['3', 'Both']] },
-    { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: '25' },
+    { s, k: 'deadzone', label: 'Stick deadzone', type: 'range', min: 0, max: 90, step: 1, unit: '%', def: (def.defs && def.defs['input.deadzone']) || '25' },
     { heading: 'Keyboard' },
   ];
   def.buttons.forEach((b, i) => rows.push({ s, k: 'key.' + buttonId(def, b), label: BUTTON_LABEL[b] || b, type: 'key', def: String((def.keys[n - 1] || [])[i] || 0),
@@ -277,6 +292,19 @@ const COMMON = [
     { s: 'video', k: 'perf_overlay', label: 'Performance overlay', hint: 'F10 in the game', ...onOff, def: '0' },
     { s: 'video', k: 'perf_overlay_position', label: 'Overlay position', type: 'select', def: '0',
       opts: [['0', 'Top left'], ['1', 'Top right'], ['2', 'Bottom left'], ['3', 'Bottom right']] },
+  ] },
+  // (its own page in the ports' menu too: rh_menu.cpp Graphics > Shader)
+  { id: 'shader', title: 'Shader', rows: [
+    { s: 'video', k: 'shader', label: 'Shader', hint: 'A look for the picture', type: 'select', def: '0',
+      opts: [['0', 'Off'], ['1', 'Sharp'], ['2', 'CRT'], ['3', 'Smooth'], ['4', 'LCD'], ['5', 'Monochrome'], ['6', 'CRT with mask']] },
+    { s: 'video', k: 'shader_scanline', label: 'Scanlines', hint: 'How dark the lines between the picture\'s lines are', type: 'range', min: 0, max: 100, step: 2, unit: '%', def: '24' },
+    { s: 'video', k: 'shader_mask', label: 'Mask', hint: 'The strength of the CRT\'s phosphor mask', type: 'range', min: 0, max: 100, step: 2, unit: '%', def: '22' },
+    { s: 'video', k: 'shader_grid', label: 'Grid', hint: 'The strength of the LCD\'s grid', type: 'range', min: 0, max: 100, step: 2, unit: '%', def: '26' },
+    { s: 'video', k: 'shader_vignette', label: 'Vignette', hint: 'How much the corners darken', type: 'range', min: 0, max: 100, step: 2, unit: '%', def: '8' },
+    { s: 'video', k: 'shader_brightness', label: 'Brightness', type: 'range', min: 50, max: 200, step: 5, unit: '%', def: '100' },
+    { s: 'video', k: 'shader_saturation', label: 'Saturation', type: 'range', min: 0, max: 200, step: 5, unit: '%', def: '100' },
+    { s: 'video', k: 'softness', label: 'Softness', hint: 'A slight blur of the picture', type: 'range', min: 0, max: 100, step: 5, unit: '%', def: '0' },
+    { s: 'video', k: 'persistence', label: 'Persistence', hint: 'How long the last frames glow on', type: 'range', min: 0, max: 100, step: 5, unit: '%', def: '0' },
   ] },
   { id: 'audio', title: 'Audio', rows: [
     { s: 'audio', k: 'enabled', label: 'Sound', ...onOff, def: '1' },

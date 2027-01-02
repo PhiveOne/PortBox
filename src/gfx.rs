@@ -3,6 +3,7 @@ use crate::theme::{alpha, Theme};
 use eframe::egui::{text::LayoutJob, *};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::{mpsc, Arc, Condvar, Mutex};
 
 pub const UI: &str = "ui";
@@ -108,17 +109,19 @@ pub const FOLDER: &str = "M10 4H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-
 pub const SEARCH: &str = "M15.5 14h-.79l-.28-.27A6.47 6.47 0 0 0 16 9.5 6.5 6.5 0 1 0 9.5 16c1.61 0 3.09-.59 4.23-1.57l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0C7.01 14 5 11.99 5 9.5S7.01 5 9.5 5 14 7.01 14 9.5 11.99 14 9.5 14z";
 
 pub const DICE: &str = "M19 3H5c-1.1 0-2 .9-2 2v14c0 1.1.9 2 2 2h14c1.1 0 2-.9 2-2V5c0-1.1-.9-2-2-2zM7.5 18c-.83 0-1.5-.67-1.5-1.5S6.67 15 7.5 15s1.5.67 1.5 1.5S8.33 18 7.5 18zm0-9C6.67 9 6 8.33 6 7.5S6.67 6 7.5 6 9 6.67 9 7.5 8.33 9 7.5 9zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm4.5 4.5c-.83 0-1.5-.67-1.5-1.5s.67-1.5 1.5-1.5 1.5.67 1.5 1.5-.67 1.5-1.5 1.5zm0-9c-.83 0-1.5-.67-1.5-1.5S15.67 6 16.5 6s1.5.67 1.5 1.5S17.33 9 16.5 9z";
-pub const UNPLAYED: &str = "M12 2a10 10 0 1 0 0 20 10 10 0 0 0 0-20zm0 18a8 8 0 1 1 0-16 8 8 0 0 1 0 16zM10 16l6-4-6-4z";
 /// The letters of assets/icon.png, in its proportions.
 pub const PB: &str = "M5.477 6.473L8.813 6.473C10.257 6.473 11.253 7.519 11.253 9.012C11.253 10.506 10.257 11.552 8.813 11.552L6.672 11.552L6.672 14.838L5.477 14.838ZM6.672 7.568L6.672 10.456L8.664 10.456C9.433 10.456 10.058 9.832 10.058 9.062L10.058 8.963C10.058 8.193 9.433 7.568 8.664 7.568ZM12.797 6.473L16.133 6.473C17.577 6.473 18.523 7.320 18.523 8.664C18.523 9.560 18.075 10.207 17.278 10.506C18.174 10.805 18.672 11.502 18.672 12.498C18.672 13.942 17.726 14.838 16.232 14.838L12.797 14.838ZM13.942 7.568L13.942 10.008L16.183 10.008C16.815 10.008 17.328 9.495 17.328 8.863L17.328 8.714C17.328 8.082 16.815 7.568 16.183 7.568ZM13.942 11.054L13.942 13.743L16.183 13.743C16.897 13.743 17.477 13.163 17.477 12.448L17.477 12.349C17.477 11.634 16.897 11.054 16.183 11.054Z";
 pub const PENCIL: &str = "M3 17.25V21h3.75L17.81 9.94l-3.75-3.75L3 17.25zM20.71 7.04a1 1 0 0 0 0-1.41l-2.34-2.34a1 1 0 0 0-1.41 0l-1.83 1.83 3.75 3.75 1.83-1.83z";
 pub const CHECK: &str = "M9 16.17L4.83 12l-1.42 1.41L9 19 21 7l-1.41-1.41z";
 
+pub const FILTER: &str = "M10 18h4v-2h-4v2zM3 6v2h18V6H3zm3 7h12v-2H6v2z";
+pub const FULL: &str = "M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z";
+
 /// Draws an icon of the web version's SVG paths, rasterised at the screen's own pixel size.
 pub fn icon(p: &Painter, path: &'static str, center: Pos2, size: f32, color: Color32) {
     let ctx = p.ctx();
     let px = (size * ctx.pixels_per_point()).round().max(1.0) as u32;
-    let id = Id::new(("icon", path.as_ptr() as usize, px));
+    let id = Id::unique(("icon", path.as_ptr() as usize, px));
     let tex: Option<TextureHandle> = ctx.data(|d| d.get_temp(id));
     let tex = tex.unwrap_or_else(|| {
         use resvg::{tiny_skia, usvg};
@@ -149,6 +152,8 @@ type Loaded = (PathBuf, Option<(ColorImage, bool, ColorImage)>);
 /// whose file changed or appeared since is decoded again, so a new title screen shows without restarting PortBox.
 struct Entry {
     stamp: (u64, u64),
+    /// When the file was last looked at: once a second is enough, and a disk that sleeps is not asked in every frame.
+    checked: f64,
     pic: Option<Pic>,
 }
 fn stamp_of(path: &Path) -> (u64, u64) {
@@ -165,15 +170,16 @@ pub struct Pics {
     queue: Queue,
     rx: mpsc::Receiver<Loaded>,
     frame: u64,
+    now: f64,
 }
-const PIC_MAX: u32 = 640;
+const PIC_MAX: u32 = 1024;
 const PIC_KEEP: usize = 160;
 impl Pics {
-    pub fn new(ctx: &Context) -> Pics {
+    pub fn new(ctx: &Context, cache: PathBuf) -> Pics {
         let queue: Queue = Default::default();
         let (tx, rx) = mpsc::channel::<Loaded>();
         for _ in 0..4 {
-            let (q, tx, ctx) = (queue.clone(), tx.clone(), ctx.clone());
+            let (q, tx, ctx, cache) = (queue.clone(), tx.clone(), ctx.clone(), cache.clone());
             std::thread::spawn(move || loop {
                 let path = {
                     let mut l = q.0.lock().unwrap();
@@ -183,24 +189,27 @@ impl Pics {
                         l = q.1.wait(l).unwrap();
                     }
                 };
-                let img = decode(&path);
+                let img = decode(&path, &cache);
                 if tx.send((path, img)).is_err() { return }
                 ctx.request_repaint();
             });
         }
-        Pics { map: HashMap::new(), queue, rx, frame: 0 }
+        Pics { map: HashMap::new(), queue, rx, frame: 0, now: 0.0 }
     }
     pub fn tick(&mut self, ctx: &Context) {
         self.frame += 1;
+        self.now = ctx.input(|i| i.time);
         for (path, img) in self.rx.try_iter() {
+            // Small tiles show a picture at a fraction of its size: without mipmaps it would glitter.
+            let look = TextureOptions { mipmap_mode: Some(TextureFilter::Linear), ..TextureOptions::LINEAR };
             let pic = img.map(|(i, small, b)| Pic {
-                tex: ctx.load_texture("shot", i, if small { TextureOptions { magnification: TextureFilter::Nearest, ..TextureOptions::LINEAR } } else { TextureOptions::LINEAR }),
+                tex: ctx.load_texture("shot", i, if small { TextureOptions { magnification: TextureFilter::Nearest, ..look } } else { look }),
                 blur: ctx.load_texture("fill", b, TextureOptions::LINEAR),
                 used: self.frame,
             });
             // (the file's mark now, not when the thread read it: a change while it decoded is decoded again)
             let stamp = stamp_of(&path);
-            self.map.insert(path, Entry { stamp, pic });
+            self.map.insert(path, Entry { stamp, checked: self.now, pic });
         }
         // Textures not drawn lately are let go, so a big library does not fill the graphics memory.
         if self.map.len() > PIC_KEEP {
@@ -209,27 +218,54 @@ impl Pics {
         }
     }
     pub fn get(&mut self, path: &Path) -> Option<&Pic> {
-        let stamp = stamp_of(path);
-        if self.map.get(path).map_or(true, |e| e.stamp != stamp) {
-            // (new, changed, or a load that failed: decoded again)
-            self.map.insert(path.to_path_buf(), Entry { stamp, pic: None });
-            self.queue.0.lock().unwrap().push(path.to_path_buf());
-            self.queue.1.notify_one();
+        let now = self.now;
+        let old = self.map.get_mut(path);
+        if old.as_ref().map_or(true, |e| now - e.checked >= 1.0) {
+            let stamp = stamp_of(path);
+            match old {
+                Some(e) if e.stamp == stamp => e.checked = now,
+                // New or changed. The old picture shows until the new one is ready.
+                old => {
+                    let pic = old.and_then(|e| e.pic.take());
+                    self.map.insert(path.to_path_buf(), Entry { stamp, checked: now, pic });
+                    self.queue.0.lock().unwrap().push(path.to_path_buf());
+                    self.queue.1.notify_one();
+                }
+            }
         }
         let f = self.frame;
         self.map.get_mut(path)?.pic.as_mut().map(|p| { p.used = f; &*p })
     }
 }
-fn decode(path: &Path) -> Option<(ColorImage, bool, ColorImage)> {
+fn hash(v: impl std::hash::Hash) -> u64 {
+    use std::hash::{DefaultHasher, Hasher};
+    let mut h = DefaultHasher::new();
+    v.hash(&mut h);
+    h.finish()
+}
+/// A picture ready to draw, whether it is small enough to show its own pixels, and its blurred backdrop. A large one is kept
+/// shrunk in `cache`, named by its path and the file's mark, so it need not be read whole at the next start.
+fn decode(path: &Path, cache: &Path) -> Option<(ColorImage, bool, ColorImage)> {
     use image::imageops::{self, FilterType};
-    let bytes = std::fs::read(path).ok()?;
-    let mut img = image::load_from_memory(&bytes).ok()?.to_rgba8();
-    let small = img.width() <= PIC_MAX && img.height() <= PIC_MAX;
-    if !small {
-        let s = PIC_MAX as f32 / img.width().max(img.height()) as f32;
-        let (w, h) = ((img.width() as f32 * s).round().max(1.0) as u32, (img.height() as f32 * s).round().max(1.0) as u32);
-        img = imageops::resize(&img, w, h, FilterType::Triangle);
-    }
+    let of = format!("{:016x}-", hash(path));
+    let kept = cache.join(format!("{of}{:016x}.png", hash((stamp_of(path), PIC_MAX))));
+    let read = |p: &Path| image::load_from_memory(&std::fs::read(p).ok()?).ok().map(|i| i.to_rgba8());
+    let (img, small) = match read(&kept) {
+        Some(i) => (i, false),
+        None => {
+            let img = read(path)?;
+            if img.width() <= PIC_MAX && img.height() <= PIC_MAX { (img, true) } else {
+                let s = PIC_MAX as f32 / img.width().max(img.height()) as f32;
+                let (w, h) = ((img.width() as f32 * s).round().max(1.0) as u32, (img.height() as f32 * s).round().max(1.0) as u32);
+                let img = imageops::resize(&img, w, h, FilterType::Triangle);
+                // The copy of the picture as it was before goes.
+                for f in std::fs::read_dir(cache).into_iter().flatten().flatten().filter(|f| f.file_name().to_string_lossy().starts_with(&of)) { let _ = std::fs::remove_file(f.path()); }
+                let part = kept.with_extension("part");
+                if std::fs::create_dir_all(cache).is_ok() && img.save_with_format(&part, image::ImageFormat::Png).is_ok() { let _ = std::fs::rename(&part, &kept); }
+                (img, false)
+            }
+        }
+    };
     let mut b = imageops::blur(&imageops::resize(&img, 40, 28, FilterType::Triangle), 2.2);
     b.pixels_mut().for_each(|p| (0..3).for_each(|i| p.0[i] = (p.0[i] as f32 * 0.45) as u8));
     let ci = |i: &image::RgbaImage| ColorImage::from_rgba_unmultiplied([i.width() as usize, i.height() as usize], i.as_raw());
@@ -247,6 +283,33 @@ pub fn shot(p: &Painter, pic: &Pic, r: Rect, radius: CornerRadius, blur: bool, b
     p.add(epaint::RectShape::filled(fit, radius, Color32::from_gray((255.0 * bright) as u8)).with_texture(pic.tex.id(), UV));
 }
 
+// ------------------------------------------------------------------------------------------------ keyboard focus
+/// What lies in front: 0 the window, 1 a game's panel, 2 a dialog, 3 a list. Only what is there takes the keyboard's focus,
+/// which a controller moves too; the mouse reaches the rest as before.
+pub static FRONT: AtomicU8 = AtomicU8::new(0);
+pub const DIALOGS: [&str; 5] = ["capture", "confirm", "bulk", "naming", "kept"];
+fn in_front(ui: &Ui) -> bool {
+    let l = ui.layer_id();
+    let depth = if matches!(l.order, Order::Background | Order::Middle) { 0 } else if l.id == Id::unique("drawer") { 1 } else if DIALOGS.iter().any(|d| l.id == Id::unique(*d)) { 2 } else { 3 };
+    depth >= FRONT.load(Ordering::Relaxed)
+}
+/// A click, by the keyboard too where the control is in front.
+pub fn press(ui: &Ui) -> Sense { if in_front(ui) { Sense::click() } else { Sense::CLICK } }
+/// Shows that a control has the focus, and brings it into view when it gets it.
+pub fn ring(ui: &Ui, p: &Painter, t: Theme, q: &Response, r: Rect) {
+    if !q.has_focus() { return }
+    p.rect_stroke(r.expand(2.0), 7, Stroke::new(2.0, t.text), StrokeKind::Outside);
+    if q.gained_focus() { ui.scroll_to_rect(r.expand2(vec2(4.0, 70.0)), None); }
+}
+/// The control that opened a list with the keyboard or a controller: the focus goes into the list, and comes back after.
+pub fn pop_from() -> Id { Id::unique("pop-from") }
+/// The slider that has the focus: left and right change it.
+pub fn slider_focus() -> Id { Id::unique("slider-focus") }
+/// Call for a button that opens a list: 1, its first line gets the focus; 2, the chosen one.
+pub fn opens(q: &Response, first: u8) {
+    if q.clicked() && q.has_focus() { q.ctx.data_mut(|d| { d.insert_temp(Id::unique("pop-first"), first); d.insert_temp(pop_from(), q.id); }); }
+}
+
 // ------------------------------------------------------------------------------------------------ controls
 pub struct W<'a> {
     pub ui: &'a mut Ui,
@@ -256,7 +319,9 @@ pub struct W<'a> {
 impl<'a> W<'a> {
     pub fn new(ui: &'a mut Ui, t: Theme) -> W<'a> { let p = ui.painter().clone(); W { ui, p, t } }
     fn hit(&mut self, r: Rect, id: Id) -> Response {
-        self.ui.interact(r, id, Sense::click()).on_hover_cursor(CursorIcon::PointingHand)
+        let q = self.ui.interact(r, id, press(self.ui)).on_hover_cursor(CursorIcon::PointingHand);
+        ring(self.ui, &self.p, self.t, &q, r);
+        q
     }
 
     pub fn icon_btn(&mut self, r: Rect, id: Id, ic: &'static str, size: f32, on: bool, tip: &str) -> bool {
@@ -300,11 +365,19 @@ impl<'a> W<'a> {
         self.p.circle_filled(pos2(r.left() + 12.0 + 20.0 * a, r.center().y), 9.0, Color32::from_gray(221 + (34.0 * a) as u8));
         q.clicked()
     }
-    /// A slider over 0..=1; gives the new place while it is dragged, and whether it was let go there.
-    pub fn slider(&mut self, r: Rect, id: Id, v: f32) -> Option<(f32, bool)> {
-        let q = self.ui.interact(r, id, Sense::click_and_drag()).on_hover_cursor(CursorIcon::PointingHand);
+    /// A slider over 0..=1; gives the new place while it is dragged, and whether it was let go there. Left and right move it by
+    /// `step` while it has the focus.
+    pub fn slider(&mut self, r: Rect, id: Id, v: f32, step: f32) -> Option<(f32, bool)> {
+        let q = self.ui.interact(r, id, press(self.ui) | Sense::DRAG).on_hover_cursor(CursorIcon::PointingHand);
+        ring(self.ui, &self.p, self.t, &q, r);
+        let mut by = 0.0;
+        if q.has_focus() {
+            self.ui.memory_mut(|m| m.set_focus_lock_filter(id, EventFilter { horizontal_arrows: true, ..Default::default() }));
+            self.ui.data_mut(|d| d.insert_temp(slider_focus(), id));
+            by = self.ui.input(|i| i.num_presses(Key::ArrowRight) as f32 - i.num_presses(Key::ArrowLeft) as f32);
+        }
         let (x0, x1) = (r.left() + 8.0, r.right() - 8.0);
-        let done = q.clicked() || q.drag_stopped();
+        let done = q.clicked_by(PointerButton::Primary) || q.drag_stopped();
         let at = q.interact_pointer_pos().or_else(|| done.then(|| self.ui.ctx().pointer_latest_pos()).flatten());
         let new = at.map(|m| ((m.x - x0) / (x1 - x0)).clamp(0.0, 1.0));
         let x = x0 + (x1 - x0) * new.unwrap_or(v).clamp(0.0, 1.0);
@@ -313,7 +386,7 @@ impl<'a> W<'a> {
         self.p.rect(track, 3, self.t.raise3, Stroke::new(1.0, self.t.raise4), StrokeKind::Inside);
         self.p.rect_filled(track.with_max_x(x), 3, self.t.accent);
         self.p.circle_filled(pos2(x, y), if q.hovered() || q.dragged() { 8.5 } else { 7.5 }, self.t.accent);
-        new.map(|v| (v, done))
+        new.map(|v| (v, done)).or((by != 0.0).then(|| ((v + by * step).clamp(0.0, 1.0), true)))
     }
     pub fn bind(&mut self, r: Rect, id: Id, label: &str) -> bool {
         let q = self.hit(r, id);
@@ -324,6 +397,7 @@ impl<'a> W<'a> {
     pub fn select(&mut self, r: Rect, id: Id, opts: &[(String, String)], value: &str) -> Option<String> {
         let t = self.t;
         let q = self.hit(r, id);
+        opens(&q, if opts.iter().any(|o| o.0 == value) { 2 } else { 1 });
         let open = Popup::is_id_open(self.ui.ctx(), id.with("pop"));
         let line = if open { t.accent } else if q.hovered() { t.raise4 } else { t.line };
         self.p.rect(r, 6, t.panel, Stroke::new(1.0, line), StrokeKind::Inside);
@@ -352,6 +426,7 @@ impl<'a> W<'a> {
         let t = self.t;
         let b = r.with_min_x(r.right() - 34.0);
         let q = self.hit(b, id.with("list"));
+        opens(&q, if opts.contains(s) { 2 } else { 1 });
         let open = Popup::is_id_open(self.ui.ctx(), id.with("pop"));
         let focus = self.ui.memory(|m| m.has_focus(id));
         self.p.rect(r, 6, bg, Stroke::new(1.0, if focus || open { t.accent } else { t.line }), StrokeKind::Inside);
@@ -370,8 +445,8 @@ impl<'a> W<'a> {
         self.edit(r.with_max_x(b.left()).shrink2(vec2(10.0, 0.0)), id, s, hint)
     }
     pub fn edit(&mut self, r: Rect, id: Id, s: &mut String, hint: &str) -> Response {
-        let e = TextEdit::singleline(s).id(id).frame(Frame::NONE).margin(Margin::ZERO).font(font(UI, 14.0)).text_color(self.t.text)
-            .hint_text(RichText::new(hint).font(font(UI, 14.0)).color(self.t.text3)).vertical_align(Align::Center).desired_width(r.width());
+        let e = TextEdit::singleline(s).id(id).interactive(in_front(self.ui)).frame(Frame::NONE).margin(Margin::ZERO).font(font(UI, 14.0)).text_color(self.t.text)
+            .hint_text(RichText::new(hint).font(font(UI, 14.0)).color(self.t.text3)).align(Align2::LEFT_CENTER).desired_width(r.width());
         self.ui.put(r, e)
     }
 }
@@ -380,10 +455,27 @@ pub fn pop_frame(t: Theme) -> Frame {
         .shadow(Shadow { offset: [0, 10], blur: 28, spread: 0, color: Color32::from_black_alpha(140) })
 }
 pub fn pop_item(ui: &mut Ui, t: Theme, w: f32, label: &str, sub: &str, on: bool) -> bool {
+    let hit = pop_line(ui, t, w, label, sub, on);
+    // egui closes a list for a click of the mouse only.
+    if hit { ui.close(); }
+    hit
+}
+/// A line of a list that stays open when it is chosen.
+pub fn pop_line(ui: &mut Ui, t: Theme, w: f32, label: &str, sub: &str, on: bool) -> bool {
     let (r, q) = ui.allocate_exact_size(vec2(w, if sub.is_empty() { 30.0 } else { 52.0 }), Sense::click());
+    // Opened by the keyboard or a controller: this line is where it starts.
+    if !ui.is_sizing_pass() {
+        let first = Id::unique("pop-first");
+        if ui.data(|d| d.get_temp::<u8>(first)).is_some_and(|f| f == 1 || f == 2 && on) {
+            ui.data_mut(|d| d.remove::<u8>(first));
+            q.request_focus();
+        }
+    }
     let p = ui.painter();
-    if q.hovered() { p.rect_filled(r, 4, t.raise3); }
-    let col = if on { t.accent } else if q.hovered() { Color32::WHITE } else { t.text };
+    let lit = q.hovered() || q.has_focus();
+    if q.gained_focus() { ui.scroll_to_rect(r, None); }
+    if lit { p.rect_filled(r, 4, t.raise3); }
+    let col = if on { t.accent } else if lit { Color32::WHITE } else { t.text };
     if sub.is_empty() {
         text(p, r.left_center() + vec2(9.0, 0.0), Align2::LEFT_CENTER, label, UI, 13.0, 0.0, col, w - 16.0);
     } else {

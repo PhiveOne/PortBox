@@ -3,7 +3,7 @@
 const fs = require('fs'), path = require('path');
 const src = fs.readFileSync(path.join(__dirname, 'schema.js'), 'utf8');
 const out = (new Function(src + `
-const families = ['neogeo', 'nes', 'snes', 'genesis', 'cps', 'pce', '_generic'];
+const families = ['neogeo', 'nes', 'snes', 'genesis', 'cps', 'pce', 'typex', 'cv1000', 'model2', 'atomiswave', 'globalvr', '_generic'];
 const row = r => {
   const q = { ...r };
   if (q.def !== undefined) q.def = String(q.def);

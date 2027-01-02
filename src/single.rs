@@ -51,8 +51,23 @@ mod imp {
     pub fn left() -> bool { false }
 }
 
-/// Whether this is the first PortBox on its data folder; if not, the first is told to come to the front.
-pub fn first() -> bool { imp::first(&crate::core::pc_key(&crate::core::home_dir().to_string_lossy())) }
+/// Where a second start leaves the game it was asked to play (`--play <id>`).
+fn handed() -> std::path::PathBuf { crate::core::home_dir().join("data").join("play.txt") }
+/// The game a second start was asked to play, once.
+pub fn take() -> Option<String> {
+    let id = std::fs::read_to_string(handed()).ok()?;
+    let _ = std::fs::remove_file(handed());
+    Some(id.trim().to_string()).filter(|i| !i.is_empty())
+}
+
+/// Whether this is the first PortBox on its data folder; if not, the first is told to come to the front, and to start `play`.
+pub fn first(play: Option<&str>) -> bool {
+    // Written before the first is told. If this is the first, it is taken back at once.
+    if let Some(id) = play { let _ = std::fs::write(handed(), id); }
+    let first = imp::first(&crate::core::pc_key(&crate::core::home_dir().to_string_lossy()));
+    if first { let _ = std::fs::remove_file(handed()); }
+    first
+}
 /// Calls `front` whenever PortBox is started again.
 pub fn listen(front: impl Fn() + Send + 'static) { imp::listen(front) }
 /// The window is closed: from now on another start opens a window of its own, though this PortBox may still wait for a game.

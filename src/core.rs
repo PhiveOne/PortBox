@@ -16,7 +16,7 @@ use crate::machines::{self, find_games, is_pce_marker, machine_of, new_name, old
 use crate::meta::{clean_title, Meta};
 use crate::origin;
 use serde::{Deserialize, Serialize};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -93,6 +93,18 @@ pub struct Config {
     /// these as if they were their own (`migrate_global`, `defaults_of`).
     #[serde(default, skip_serializing_if = "IniMap::is_empty")]
     pub button_leftovers: IniMap,
+    /// Lists of games with a name of their own ("To finish" -> game ids); a game can be in several.
+    #[serde(default)]
+    pub collections: BTreeMap<String, BTreeSet<String>>,
+    /// Categories given another name than their own (tab id -> name).
+    #[serde(default)]
+    pub category_names: BTreeMap<String, String>,
+    /// The size of PortBox's text and controls, in percent (Settings › PortBox › Appearance).
+    #[serde(default = "default_text_size")]
+    pub text_size: u16,
+    /// The folder PortBox was in when it last started: what is listed here is looked for around the new one once it has moved.
+    #[serde(default)]
+    pub home: String,
 }
 
 /// What a tile and a panel say of a port. The platform here is only a name: which settings reach it does not change.
@@ -131,6 +143,10 @@ pub fn default_play_button_opacity() -> u8 {
     60
 }
 
+pub fn default_text_size() -> u16 {
+    100
+}
+
 impl Default for Config {
     fn default() -> Self {
         Config {
@@ -148,6 +164,10 @@ impl Default for Config {
             platform_names: BTreeMap::new(),
             port_details: BTreeMap::new(),
             button_leftovers: IniMap::new(),
+            collections: BTreeMap::new(),
+            category_names: BTreeMap::new(),
+            text_size: default_text_size(),
+            home: String::new(),
         }
     }
 }
@@ -179,6 +199,11 @@ pub fn pc_key(exe: &str) -> String {
 
 /// A name for a program: its folder's, unless that folder is only a build or platform folder (bin, x64, Win64...).
 pub fn pc_default_title(exe: &Path) -> String {
+    // A shortcut or batch file lies anywhere, but is named after the game.
+    if crate::pcrun::ending(exe) != "exe" {
+        let n = exe.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+        return n.strip_suffix(" - Shortcut").unwrap_or(&n).to_string();
+    }
     const GENERIC: [&str; 12] = ["bin", "bin64", "binaries", "win64", "win32", "x64", "x86", "release", "debug", "build", "game", "windows"];
     let mut dir = exe.parent();
     while let Some(d) = dir {
@@ -221,6 +246,10 @@ pub struct Game {
     pub has_settings: bool,
     pub has_log: bool,
     pub running: bool,
+    /// A PC game whose program is not where it was.
+    pub missing: bool,
+    /// When its folder (a PC game's program) came to this computer.
+    pub since: u64,
     /// PC Ports: the program and its launch options.
     pub program: String,
     pub args: String,
@@ -262,7 +291,16 @@ pub struct Library {
     pub image_fill: String,
     pub theme: String,
     pub folded_sections: Vec<String>,
+    pub collections: BTreeMap<String, BTreeSet<String>>,
+    pub text_size: u16,
+    /// Records of ports that are not here now, and those of them that surely belong to a game that is (record, game).
+    pub old: Vec<crate::saves::Old>,
+    pub sure: Vec<(String, String)>,
 }
+
+/// The tab that holds every game, and the collections' (`*c:<name>`). No category's id has a star.
+pub const ALL: &str = "*all";
+pub const COLLECTION: &str = "*c:";
 
 #[derive(Serialize, Deserialize)]
 pub struct RestoreEntry {
@@ -348,25 +386,7 @@ impl AppState {
     }
 }
 
-/// First start: the data of the PortBox beside this one (`..\\portbox\\data`), copied, so the library, settings, favorites and
-/// title screens are there at once. The two keep their own data from then on.
-pub fn adopt_data(home: &Path, data: &Path) -> bool {
-    let Some(old) = home.parent().map(|p| p.join("portbox").join("data")).filter(|d| d != data && d.join("portbox.json").is_file()) else { return false };
-    let mut files = Vec::new();
-    files_under(&old.join("titlescreens"), &mut files);
-    files.extend(DATA_FILES.iter().rev().map(|n| old.join(n)).filter(|p| p.is_file()));
-    // portbox.json comes last: a copy cut short is started over at the next start.
-    for f in files {
-        let to = data.join(f.strip_prefix(&old).unwrap());
-        let _ = fs::create_dir_all(to.parent().unwrap());
-        if let Ok(bytes) = fs::read(&f) {
-            let _ = fs::write(&to, bytes);
-        }
-    }
-    data.join("portbox.json").is_file()
-}
-
-/// First start with no other PortBox: the `.local/ports` of every recompiler project beside this one.
+/// First start: the `.local/ports` of every recompiler project beside this one.
 pub fn default_config(home: &Path) -> Config {
     let mut c = Config::default();
     if let Some(parent) = home.parent() {
@@ -428,6 +448,11 @@ pub fn title_image(data: &Path, family: &str, dir: &Path, folder: &str) -> Optio
     candidates.into_iter().find(|p| p.is_file())
 }
 
+/// When a file or folder was made on this disk.
+fn made(p: &Path) -> u64 {
+    fs::metadata(p).and_then(|m| m.created()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
+}
+
 pub fn mtime(p: &Path) -> u64 {
     fs::metadata(p).and_then(|m| m.modified()).ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs())
 }
@@ -466,6 +491,8 @@ pub fn make_game(state: &AppState, dir: &Path, added: bool) -> Option<Game> {
         edited: false,
         added,
         running: false,
+        missing: false,
+        since: made(dir),
         stats: Stats::default(),
         folder,
         id,
@@ -586,6 +613,8 @@ pub fn make_pc_game(state: &AppState, pc: &PcGame) -> Game {
         edited: false,
         added: true,
         running: false,
+        missing: !exe.is_file(),
+        since: made(&exe),
         stats: Stats::default(),
         folder: key,
         id,
@@ -671,7 +700,7 @@ fn with_new_names(family: &str, mut m: IniMap) -> IniMap {
 }
 
 /// The name a port's settings.ini has for a setting: a button's old one where the file still has only that.
-fn name_in(doc: &IniDoc, family: &str, section: &str, key: &str) -> String {
+pub fn name_in(doc: &IniDoc, family: &str, section: &str, key: &str) -> String {
     match old_name(family, section, key) {
         Some(old) if doc.get(section, key).is_none() && doc.get(section, &old).is_some() => old,
         _ => key.to_string(),
@@ -734,7 +763,7 @@ pub fn own_settings(settings: &Path) -> IniMap {
     with_new_names(&family_of(settings), own)
 }
 
-fn save_own_settings(settings: &Path, mut own: IniMap) -> std::io::Result<()> {
+pub fn set_own_file(settings: &Path, mut own: IniMap) -> std::io::Result<()> {
     own.retain(|_, keys| !keys.is_empty());
     let path = settings.with_file_name(OWN_FILE);
     if !own.is_empty() {
@@ -765,16 +794,24 @@ pub fn port_defaults(family: &str, board: &str) -> IniMap {
     out
 }
 
-/// A NES or SNES port without a settings.ini starts with rewind on and its window at 3; one that finds the file, even holding
-/// only a few global values, takes what the file lacks as rewind off and 2, and keeps that. So before its first launch the
-/// file gets what the port would have started with. These are the port's own from then on: `restore_overrides` leaves them.
+/// A port without a settings.ini starts with its window at the size in the schema, a NES or SNES one with rewind on too; one that
+/// finds the file, even holding only a few global values, takes what it lacks as 2 and off, and keeps that. So before its first
+/// launch the file gets what the port would have started with. These are the port's own from then on: `restore_overrides` leaves
+/// them. Genesis and PC Engine ports start the same either way.
 pub fn first_settings(settings: &Path, family: &str) -> Result<(), String> {
-    if !matches!(family, "nes" | "snes") || settings.exists() {
+    if matches!(family, "pce" | "genesis" | "pc") || settings.exists() {
+        return Ok(());
+    }
+    let rewind = matches!(family, "nes" | "snes");
+    let scale = port_defaults(family, family).get("video").and_then(|m| m.get("window_scale")).cloned().unwrap_or_default();
+    if !rewind && matches!(scale.as_str(), "" | "2") {
         return Ok(());
     }
     let mut doc = IniDoc::parse("");
-    doc.set("video", "window_scale", "3");
-    doc.set("rewind", "enabled", "1");
+    doc.set("video", "window_scale", &scale);
+    if rewind {
+        doc.set("rewind", "enabled", "1");
+    }
     doc.save(settings).map_err(|e| format!("cannot write settings.ini: {e}"))
 }
 
@@ -836,7 +873,7 @@ pub fn restore_overrides(settings: &Path) {
         }
     }
     if chosen {
-        let _ = save_own_settings(settings, own);
+        let _ = set_own_file(settings, own);
     }
     if doc.save(settings).is_ok() {
         let _ = fs::remove_file(restore);
@@ -885,11 +922,12 @@ pub fn library(state: &AppState) -> Result<Library, String> {
     for (id, n) in &cfg.platform_names {
         names.entry(id.clone()).or_insert_with(|| n.clone());
     }
+    names.extend(cfg.category_names.clone());
     for g in &mut games {
-        if let Some(t) = cfg.platform_moves.get(&g.id).filter(|t| **t != g.family) {
+        if let Some(t) = cfg.platform_moves.get(&g.id) {
             g.tab = t.clone();
-            g.tab_name = names.get(t).cloned().or_else(|| machines::family_name(t)).unwrap_or_else(|| t.clone());
         }
+        g.tab_name = names.get(&g.tab).cloned().or_else(|| machines::family_name(&g.tab)).unwrap_or_else(|| g.tab.clone());
     }
     let group = |key: fn(&Game) -> (&String, &String)| {
         let mut ms: BTreeMap<String, MachineInfo> = BTreeMap::new();
@@ -911,15 +949,33 @@ pub fn library(state: &AppState) -> Result<Library, String> {
         for m in &mut ms {
             m.boards.sort();
         }
+        let mut extra = |id: String, name: String, count: usize| {
+            let hidden = cfg.hidden_tabs.contains(&id);
+            ms.push(MachineInfo { id, name, count, boards: Vec::new(), hidden });
+        };
+        // One category alone is all games already.
+        if games.iter().any(|g| g.tab != games[0].tab) {
+            extra(ALL.into(), names.get(ALL).cloned().unwrap_or_else(|| "All Games".into()), games.len());
+        }
+        for (n, ids) in &cfg.collections {
+            extra(format!("{COLLECTION}{n}"), n.clone(), games.iter().filter(|g| ids.contains(&g.id)).count());
+        }
+        // Until they are put elsewhere, All Games comes first and the collections last.
         ms.sort_by_key(|m| {
-            let pos = cfg.tab_order.iter().position(|t| *t == m.id).unwrap_or(usize::MAX);
-            (pos, m.name.to_lowercase())
+            let pos = cfg.tab_order.iter().position(|t| *t == m.id);
+            let free = if m.id == ALL { (0, 0) } else { (2, m.id.starts_with(COLLECTION) as usize) };
+            (pos.map_or(free, |p| (1, p)), m.name.to_lowercase())
         });
         ms
     };
     let machines = group(|g| (&g.tab, &g.tab_name));
     *state.games.lock().unwrap() = games.iter().map(|g| (g.id.clone(), g.clone())).collect();
+    let old = crate::saves::old_records(&cfg, &stats, &games);
     Ok(Library {
+        sure: crate::saves::sure_records(&games, &old),
+        old,
+        collections: cfg.collections,
+        text_size: cfg.text_size.clamp(70, 250),
         dailies: dailies(&state.data),
         warning,
         machines,
@@ -1009,7 +1065,7 @@ pub fn set_game_settings(state: &AppState, id: String, values: IniMap) -> Result
         }
     }
     doc.save(&path).map_err(|e| e.to_string())?;
-    save_own_settings(&path, own).map_err(|e| e.to_string())
+    set_own_file(&path, own).map_err(|e| e.to_string())
 }
 
 /// A game's `own_settings`, for its panel.
@@ -1081,7 +1137,7 @@ fn missing_twin(cfg: &Config, exe: &Path) -> Option<usize> {
 
 /// Missing PC game `i` is now `exe`. Its details, category, title screen, favorite and play times come along, also into an
 /// entry the program already has.
-fn move_pc_game(state: &AppState, cfg: &mut Config, i: usize, exe: &str) {
+pub fn move_pc_game(state: &AppState, cfg: &mut Config, i: usize, exe: &str) {
     let (was, now) = (cfg.pc_games[i].exe.clone(), exe.to_string());
     let (old_key, new_key) = (pc_key(&was), pc_key(&now));
     let (old_id, new_id) = (format!("pc/{old_key}"), format!("pc/{new_key}"));
@@ -1103,6 +1159,11 @@ fn move_pc_game(state: &AppState, cfg: &mut Config, i: usize, exe: &str) {
     if let Some(tab) = cfg.platform_moves.remove(&old_id) {
         cfg.platform_moves.entry(new_id.clone()).or_insert(tab);
     }
+    for c in cfg.collections.values_mut() {
+        if c.remove(&old_id) {
+            c.insert(new_id.clone());
+        }
+    }
     let pics = state.data.join("titlescreens").join("pc");
     let pic = |key: &str| IMAGE_EXTS.iter().map(|e| pics.join(format!("{key}.{e}"))).find(|p| p.is_file());
     if let (Some(p), None) = (pic(&old_key), pic(&new_key)) {
@@ -1112,11 +1173,7 @@ fn move_pc_game(state: &AppState, cfg: &mut Config, i: usize, exe: &str) {
     let _l = state.lock.lock().unwrap();
     if let Ok(mut stats) = state.stats() {
         if let Some(old) = stats.remove(&old_id) {
-            let s = stats.entry(new_id).or_default();
-            s.favorite |= old.favorite;
-            s.play_count += old.play_count;
-            s.last_played = s.last_played.max(old.last_played);
-            s.playtime_secs += old.playtime_secs;
+            stats.entry(new_id).or_default().add(old);
             state.save_stats(&stats);
         }
     }
@@ -1146,8 +1203,7 @@ fn find_missing_pc(state: &AppState, cfg: &mut Config, root: &Path) -> usize {
 /// sorted into machines by their programs. A folder with no port in it is refused.
 pub fn add_path(state: &AppState, path: String) -> Result<Added, String> {
     let mut p = PathBuf::from(path.trim().trim_matches('"'));
-    let is_exe = p.is_file() && p.extension().map_or(false, |e| e.eq_ignore_ascii_case("exe"));
-    if is_exe {
+    if crate::pcrun::is_program(&p) {
         // A port's own program stands for its folder (also from Release\ or b\Release\); any other program is a PC game.
         let up = |d: &Path, name: &str| d.file_name().map_or(false, |n| n.to_string_lossy().eq_ignore_ascii_case(name));
         let mut dir = p.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -1164,7 +1220,7 @@ pub fn add_path(state: &AppState, path: String) -> Result<Added, String> {
         }
     }
     if !p.is_dir() {
-        return Err(format!("{} is not a folder or a program", p.display()));
+        return Err(format!("{} is not a folder, a program or a shortcut", p.display()));
     }
     let p = p.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(p);
     let key = p.to_string_lossy().into_owned();
@@ -1217,6 +1273,10 @@ pub fn add_path(state: &AppState, path: String) -> Result<Added, String> {
 }
 
 pub fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
+    let kind = crate::pcrun::ending(exe);
+    if kind == "url" {
+        crate::pcrun::address(exe)?;
+    }
     let exe = exe.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(exe.to_path_buf());
     let key = exe.to_string_lossy().into_owned();
     let mut cfg = state.config()?;
@@ -1225,7 +1285,8 @@ pub fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
         move_pc_game(state, &mut cfg, i, &key);
     } else if !cfg.pc_games.iter().any(|g| g.exe.eq_ignore_ascii_case(&key)) {
         // Its original machine, when what lies beside it tells (the Platform field; the user can change it).
-        let developer = origin::detect(&exe).map(|o| o.machine).unwrap_or_default();
+        // A shortcut lies anywhere: what is beside it is not the game's.
+        let developer = if matches!(kind.as_str(), "lnk" | "url") { None } else { origin::detect(&exe) }.map(|o| o.machine).unwrap_or_default();
         cfg.pc_games.push(PcGame { exe: key.clone(), developer, ..Default::default() });
     }
     state.save_config(&cfg)?;
@@ -1235,6 +1296,21 @@ pub fn add_pc(state: &AppState, exe: &Path) -> Result<Added, String> {
         counts: BTreeMap::from([("pc".to_string(), 1)]),
         names: BTreeMap::from([("pc".to_string(), "PC Ports".to_string())]),
     })
+}
+
+/// A missing PC game's program, found again by the player.
+pub fn find_pc(state: &AppState, id: &str, exe: &Path) -> Result<(), String> {
+    let mut cfg = state.config()?;
+    let i = cfg.pc_games.iter().position(|g| format!("pc/{}", pc_key(&g.exe)) == id).ok_or("no such PC game")?;
+    let exe = exe.canonicalize().map(|c| PathBuf::from(c.to_string_lossy().trim_start_matches(r"\\?\"))).unwrap_or(exe.to_path_buf());
+    if !crate::pcrun::is_program(&exe) {
+        return Err(format!("{} is not a program or a shortcut.", exe.display()));
+    }
+    if !cfg.pc_games[i].exe.eq_ignore_ascii_case(&exe.to_string_lossy()) {
+        move_pc_game(state, &mut cfg, i, &exe.to_string_lossy());
+        state.save_config(&cfg)?;
+    }
+    Ok(())
 }
 
 /// Change what PortBox knows of a PC game (title, year, developer, genre, launch options); "" is the default.
@@ -1529,7 +1605,11 @@ pub fn set_platform(state: &AppState, id: String, tab: String, name: Option<Stri
     let g = state.game(&id)?;
     let mut cfg = state.config()?;
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty());
+    // A category that is there already under that name, its own or a given one, is meant.
+    let known = name.as_ref().and_then(|n| tab_named(&state.games.lock().unwrap(), n));
+    let name = name.filter(|_| known.is_none());
     let tab = match &name {
+        _ if known.is_some() => known.unwrap().0,
         Some(n) => tab_id(n)?,
         None if tab.trim().is_empty() => return Err("No category given.".into()),
         None => tab,
@@ -1556,10 +1636,73 @@ fn drop_unused_names(cfg: &mut Config) {
     cfg.platform_names.retain(|t, _| used.contains(t));
 }
 
+/// Give a category, All Games or a collection another name; "" gives a category its own back.
+pub fn rename_category(state: &AppState, tab: &str, name: &str) -> Result<(), String> {
+    let name = name.trim();
+    let mut cfg = state.config()?;
+    let games = state.games.lock().unwrap();
+    let same = |a: &str| a.to_lowercase() == name.to_lowercase();
+    let taken = games.values().any(|g| g.tab != tab && same(&g.tab_name)) || cfg.category_names.iter().any(|(t, n)| t != tab && same(n)) || cfg.collections.keys().any(|c| format!("{COLLECTION}{c}") != tab && same(c)) || same("Settings");
+    if taken {
+        return Err(format!("There is a category named {name} already."));
+    }
+    if let Some(old) = tab.strip_prefix(COLLECTION) {
+        if name.is_empty() {
+            return Err("A collection needs a name.".into());
+        }
+        let ids = cfg.collections.remove(old).ok_or("no such collection")?;
+        cfg.collections.insert(name.to_string(), ids);
+        // It keeps its place among the tabs.
+        for t in cfg.tab_order.iter_mut().chain(cfg.hidden_tabs.iter_mut()).filter(|t| *t == tab) {
+            *t = format!("{COLLECTION}{name}");
+        }
+    } else if name.is_empty() {
+        cfg.category_names.remove(tab);
+    } else {
+        cfg.category_names.insert(tab.to_string(), name.to_string());
+    }
+    state.save_config(&cfg)
+}
+
+/// Put games in a collection, made if there is none of that name, or take them out. Returns the collections as they were.
+pub fn collect(state: &AppState, name: &str, ids: &HashSet<String>, add: bool) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("A collection needs a name.".into());
+    }
+    let mut cfg = state.config()?;
+    let old = cfg.collections.clone();
+    let key = cfg.collections.keys().find(|k| k.to_lowercase() == name.to_lowercase()).cloned().unwrap_or_else(|| name.to_string());
+    let c = cfg.collections.entry(key).or_default();
+    if add {
+        c.extend(ids.iter().cloned());
+    } else {
+        c.retain(|i| !ids.contains(i));
+    }
+    state.save_config(&cfg)?;
+    Ok(old)
+}
+/// Forget a collection; its games stay. Returns the collections as they were.
+pub fn drop_collection(state: &AppState, name: &str) -> Result<BTreeMap<String, BTreeSet<String>>, String> {
+    let mut cfg = state.config()?;
+    let old = cfg.collections.clone();
+    cfg.collections.remove(name);
+    let tab = format!("{COLLECTION}{name}");
+    cfg.tab_order.retain(|t| *t != tab);
+    cfg.hidden_tabs.retain(|t| *t != tab);
+    state.save_config(&cfg)?;
+    Ok(old)
+}
+pub fn put_collections(state: &AppState, old: BTreeMap<String, BTreeSet<String>>) -> Result<(), String> {
+    let mut cfg = state.config()?;
+    cfg.collections = old;
+    state.save_config(&cfg)
+}
+
 // ---------------------------------------------------------------------------------------------------- export / import
 
 /// What an export holds: everything of PortBox's own in data\ (not backups\), and the library's view choices
-/// (ui-prefs.json). The WebView2 PortBox writes and reads the same .zip.
+/// (ui-prefs.json).
 pub const DATA_FILES: [&str; 3] = ["portbox.json", "library.json", "global.ini"];
 pub const UI_PREFS: &str = "ui-prefs.json";
 pub const EXPORT_NOTE: &str = "portbox-export.json";
@@ -1784,24 +1927,68 @@ pub fn read_import(data: &Path, from: &Path) -> Result<(Option<String>, PathBuf)
         fs::copy(p, to).map_err(|e| err(&e))?;
     }
 
-    // Then take the export's in their place.
-    for name in DATA_FILES {
-        let _ = fs::remove_file(data.join(name));
-    }
-    let _ = fs::remove_dir_all(data.join("titlescreens"));
+    // All of the export is written beside them first, so a full disk or a bad file changes nothing.
+    let part = data.join("import.part");
+    let _ = fs::remove_dir_all(&part);
+    fs::create_dir_all(part.join("titlescreens")).map_err(|e| err(&e))?;
     let mut ui = None;
-    for (name, bytes) in entries {
+    let mut from_home = String::new();
+    let written = entries.into_iter().try_for_each(|(name, bytes)| {
         if name == UI_PREFS {
             ui = Some(String::from_utf8_lossy(&bytes).into_owned());
-            continue;
+            return Ok(());
         }
         if name == EXPORT_NOTE {
-            continue;
+            let from = serde_json::from_slice::<serde_json::Value>(&bytes).ok().and_then(|v| Some(v.get("from")?.as_str()?.to_string()));
+            from_home = from.and_then(|f| Some(Path::new(&f).parent()?.to_string_lossy().into_owned())).unwrap_or_default();
+            return Ok(());
         }
-        let to = data.join(&name);
-        fs::create_dir_all(to.parent().unwrap()).map_err(|e| err(&e))?;
-        fs::write(&to, bytes).map_err(|e| err(&e))?;
-    }
+        let to = part.join(&name);
+        fs::create_dir_all(to.parent().unwrap())?;
+        fs::write(&to, bytes)
+    });
+    // Where its PortBox was, for finding the folders around this one.
+    let written = written.map_err(|e| err(&e)).and_then(|_| {
+        let file = part.join("portbox.json");
+        let mut cfg: Config = read_json(&file)?;
+        if cfg.home.is_empty() {
+            cfg.home = from_home;
+        }
+        write_json(&file, &cfg)
+    });
+    // Then it takes their place, each by one rename. Should one fail, what was there comes back.
+    let old_pics = data.join("titlescreens.old");
+    let pics = data.join("titlescreens");
+    let swapped = written.and_then(|_| {
+        let _ = fs::remove_dir_all(&old_pics);
+        let swap = || -> std::io::Result<()> {
+            if pics.is_dir() {
+                fs::rename(&pics, &old_pics)?;
+            }
+            fs::rename(part.join("titlescreens"), &pics)?;
+            for name in DATA_FILES {
+                if part.join(name).is_file() {
+                    fs::rename(part.join(name), data.join(name))?;
+                } else if data.join(name).is_file() {
+                    fs::remove_file(data.join(name))?; // what the export lacks is not kept
+                }
+            }
+            Ok(())
+        };
+        swap().map_err(|e| {
+            if old_pics.is_dir() {
+                let _ = fs::remove_dir_all(&pics);
+                let _ = fs::rename(&old_pics, &pics);
+            }
+            for name in DATA_FILES.iter().filter(|n| backup.join(n).is_file()) {
+                let _ = fs::copy(backup.join(name), data.join(name));
+            }
+            format!("{e}. Nothing was changed.")
+        })
+    });
+    let _ = fs::remove_dir_all(&part);
+    let _ = fs::remove_dir_all(&old_pics);
+    swapped?;
     Ok((ui, backup))
 }
 
@@ -1813,11 +2000,12 @@ pub fn export_data(state: &AppState, ui_prefs: &str, to: &Path) -> Result<String
 }
 
 /// Take PortBox's data from an export (.zip); what was there is kept in data\\backups\\ (the folder returned).
-pub fn import_data(state: &AppState, from: &Path) -> Result<PathBuf, String> {
+/// Its folders are looked for around this PortBox where they are not at their old places; how many were found there comes too.
+pub fn import_data(state: &AppState, from: &Path) -> Result<(PathBuf, usize), String> {
     if !state.running.lock().unwrap().is_empty() {
         return Err("A game is running: import after it quits.".into());
     }
-    let _l = state.lock.lock().unwrap();
+    let l = state.lock.lock().unwrap();
     let prefs = state.data.join(UI_PREFS);
     let old = fs::read(&prefs).ok();
     let (ui, backup) = read_import(&state.data, from)?;
@@ -1827,8 +2015,24 @@ pub fn import_data(state: &AppState, from: &Path) -> Result<PathBuf, String> {
     if let Some(ui) = ui {
         fs::write(&prefs, ui).map_err(|e| e.to_string())?;
     }
+    drop(l);
     migrate_global(state)?; // (an export from before)
-    Ok(backup)
+    Ok((backup, settle(state, &home_dir())))
+}
+
+/// PortBox was elsewhere when it last wrote its list (it was moved, or the list is another PC's): take the folders that lay around
+/// it from around `home`. Returns how many were found there.
+pub fn settle(state: &AppState, home: &Path) -> usize {
+    let Ok(cfg) = state.config() else { return 0 };
+    let n = crate::saves::follow(state, &crate::saves::around(Path::new(&cfg.home), home)).unwrap_or(0);
+    if let Ok(mut cfg) = state.config() {
+        let home = home.to_string_lossy().into_owned();
+        if cfg.home != home {
+            cfg.home = home;
+            let _ = state.save_config(&cfg);
+        }
+    }
+    n
 }
 
 /// The library's view choices (grouping, sorting, tile size...), as JSON.
@@ -1853,6 +2057,13 @@ pub fn set_theme(state: &AppState, theme: String) -> Result<(), String> {
 pub fn set_play_button_opacity(state: &AppState, opacity: u8) -> Result<(), String> {
     let mut cfg = state.config()?;
     cfg.play_button_opacity = opacity.min(100);
+    state.save_config(&cfg)
+}
+
+/// What shows beside a picture narrower than its tile, and the size of PortBox's text (Settings › PortBox › Appearance).
+pub fn set_looks(state: &AppState, image_fill: String, text_size: u16) -> Result<(), String> {
+    let mut cfg = state.config()?;
+    (cfg.image_fill, cfg.text_size) = (image_fill, text_size);
     state.save_config(&cfg)
 }
 
@@ -1926,21 +2137,19 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
     let settings = dir.join("settings.ini");
     let is_pc = g.family == "pc"; // a PC game's files are its own: no settings layer, no log
     if is_pc {
-        let mut cmd = Command::new(&g.exe);
-        cmd.current_dir(&dir);
-        #[cfg(windows)]
-        {
-            use std::os::windows::process::CommandExt;
-            if !g.args.trim().is_empty() {
-                cmd.raw_arg(g.args.trim()); // as typed, quotes and all
-            }
-        }
-        return match cmd.spawn() {
-            Ok(child) => {
-                watch(state, id, child, None);
+        return match crate::pcrun::start(&g.exe, g.args.trim()) {
+            Ok(Some(mut run)) => {
+                watch_with(state, id, run.pid, move |now| run.wait(now), None);
                 Ok(())
             }
-            Err(e) => fail(state, format!("cannot start {}: {e}", g.exe.display())),
+            // An address given to another program (Steam): it was played, but when it ends cannot be known.
+            Ok(None) => {
+                count_play(state, &id, now());
+                state.running.lock().unwrap().remove(&id);
+                (state.notify)(Event::Started);
+                Ok(())
+            }
+            Err(e) => fail(state, e),
         };
     }
     // Its settings.ini belongs to the launch it runs from. It may have just quit: a moment for Windows to let go of it.
@@ -2008,26 +2217,32 @@ pub fn launch(state: &Arc<AppState>, id: String) -> Result<(), String> {
     Ok(())
 }
 
-/// Count the play, then wait for the game to quit: put the game's own settings back (`settings`), add the play time and
-/// bring PortBox back.
-pub fn watch(state: &Arc<AppState>, id: String, mut child: std::process::Child, settings: Option<PathBuf>) {
-    let started = now();
-    {
-        let _l = state.lock.lock().unwrap();
-        // Not counted while library.json cannot be read.
-        if let Ok(mut stats) = state.stats() {
-            let s = stats.entry(id.clone()).or_default();
-            s.play_count += 1;
-            s.last_played = started;
-            state.save_stats(&stats);
-        }
+fn count_play(state: &AppState, id: &str, started: u64) {
+    let _l = state.lock.lock().unwrap();
+    // Not counted while library.json cannot be read.
+    if let Ok(mut stats) = state.stats() {
+        let s = stats.entry(id.to_string()).or_default();
+        s.play_count += 1;
+        s.last_played = started;
+        state.save_stats(&stats);
     }
-    state.programs.lock().unwrap().insert(id.clone(), (child.id(), false));
+}
+
+pub fn watch(state: &Arc<AppState>, id: String, mut child: std::process::Child, settings: Option<PathBuf>) {
+    watch_with(state, id, child.id(), move |_| child.wait().ok().and_then(|s| s.code()).unwrap_or(-1), settings);
+}
+
+/// Count the play, then wait for the game to quit: put the game's own settings back (`settings`), add the play time and
+/// bring PortBox back. `wait` gives its exit code, and tells which program is the game once a launcher hands over to it.
+pub fn watch_with(state: &Arc<AppState>, id: String, pid: u32, mut wait: impl FnMut(&dyn Fn(u32)) -> i32 + Send + 'static, settings: Option<PathBuf>) {
+    let started = now();
+    count_play(state, &id, started);
+    state.programs.lock().unwrap().insert(id.clone(), (pid, false));
     (state.notify)(Event::Started);
     let state = state.clone();
     std::thread::spawn(move || {
-        let status = child.wait();
-        // `child` still holds the program's handle here, so until this line no other program could have its number.
+        let status = wait(&|pid| if let Some(p) = state.programs.lock().unwrap().get_mut(&id) { p.0 = pid });
+        // `wait` still holds the program's handle here, so until this line no other program could have its number.
         let closed = state.programs.lock().unwrap().remove(&id).map_or(false, |p| p.1);
         if let Some(settings) = &settings {
             restore_overrides(settings);
@@ -2041,7 +2256,8 @@ pub fn watch(state: &Arc<AppState>, id: String, mut child: std::process::Child, 
         }
         state.running.lock().unwrap().remove(&id);
         // One closed from here did not fail, whatever it says.
-        let code = if closed { 0 } else { status.ok().and_then(|s| s.code()).unwrap_or(-1) };
+        let code = if closed { 0 } else { status };
+        drop(wait);
         (state.notify)(Event::Exited { id, code });
     });
 }
@@ -2087,7 +2303,14 @@ pub fn close_game(state: &AppState, id: &str, patience: std::time::Duration) -> 
         }
         std::thread::sleep(std::time::Duration::from_millis(100));
     }
-    end(true).map(|_| ())
+    end(true)?;
+    for _ in 0..20 {
+        if !state.programs.lock().unwrap().contains_key(id) {
+            return Ok(());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    Err("It could not be closed. A game that runs as administrator can only be closed from itself.".into())
 }
 
 /// A program that runs cannot be opened for writing (a sharing violation, not a folder that may not be written to): its
@@ -2116,36 +2339,34 @@ pub fn open(notify: impl Fn(Event) + Send + Sync + 'static) -> Arc<AppState> {
     Arc::new(AppState { data, meta: Meta::load(), games: Mutex::default(), running: Mutex::default(), programs: Mutex::default(), lock: Mutex::default(), notify: Box::new(notify) })
 }
 
-/// First start's data, and settings left behind by launches that never finished. True when another PortBox's data was taken.
-pub fn prepare(state: &AppState) -> bool {
+/// First start's list, and settings left behind by launches that never finished. Gives how many folders and programs were found at
+/// a new place, when PortBox was moved with them.
+pub fn prepare(state: &AppState) -> usize {
     let file = state.data.join("portbox.json");
-    let mut adopted = false;
     if !file.is_file() {
-        let home = home_dir();
-        adopted = adopt_data(&home, &state.data);
-        if !adopted {
-            let _ = write_json(&file, &default_config(&home));
-        }
+        let _ = write_json(&file, &default_config(&home_dir()));
     }
     // A file that cannot be read is left alone, for its mistake to be mended.
-    let Ok(cfg) = state.config() else { return adopted };
+    let Ok(cfg) = state.config() else { return 0 };
+    let _ = daily_copy(state, &today()); // as they were before this
     // Written back so a setting added in a newer PortBox (play_button_opacity...) shows in the file, to be edited there.
     let _ = write_json(&file, &cfg);
-    let _ = daily_copy(state, &today()); // as they were before this
+    let found = settle(state, &home_dir());
     let _ = migrate_global(state);
+    let cfg = state.config().unwrap_or(cfg);
     let mut dirs: Vec<PathBuf> = cfg.games.iter().map(PathBuf::from).collect();
     for root in &cfg.ports_dirs {
         dirs.extend(find_games(Path::new(root)));
     }
     recover_in(&dirs);
-    adopted
+    found
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
 
-    fn test_state(name: &str) -> Arc<AppState> {
+    pub fn test_state(name: &str) -> Arc<AppState> {
         let root = std::env::temp_dir().join(format!("pb-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(&root).unwrap();
@@ -2729,7 +2950,7 @@ mod tests {
         let _ = fs::remove_dir_all(d);
     }
 
-    fn test_game(id: &str, family: &str, folder: &str, image: Option<PathBuf>) -> Game {
+    pub fn test_game(id: &str, family: &str, folder: &str, image: Option<PathBuf>) -> Game {
         Game {
             id: id.into(),
             folder: folder.into(),
@@ -2752,7 +2973,7 @@ mod tests {
             added: false,
             has_settings: false,
             has_log: false,
-            running: false,
+            missing: false, since: 0, running: false,
             program: String::new(),
             args: String::new(),
             stats: Stats::default(),
@@ -2816,6 +3037,78 @@ mod tests {
         assert_eq!(date_of(0), "1970-01-01");
         assert_eq!(date_of(1_797_206_400), "2026-12-14");
         let _ = fs::remove_dir_all(root);
+    }
+
+    /// How long reading this library and its games' own settings takes (run by hand; it only reads).
+    #[test]
+    #[ignore]
+    fn real_times() {
+        let s = AppState { data: home_dir_for_tests().join("data"), ..Arc::try_unwrap(test_state("times")).ok().unwrap() };
+        for _ in 0..3 {
+            let t = std::time::Instant::now();
+            let l = library(&s).unwrap();
+            let a = t.elapsed();
+            let t = std::time::Instant::now();
+            let k = crate::choices::kept(&s);
+            println!("{} games in {a:?}; {} settings kept by games in {:?}; {} old records, {} sure; {} missing", l.games.len(), k.len(), t.elapsed(), l.old.len(), l.sure.len(), l.games.iter().filter(|g| g.missing).count());
+        }
+    }
+    fn home_dir_for_tests() -> PathBuf {
+        PathBuf::from(env!("CARGO_MANIFEST_DIR"))
+    }
+
+    /// An import that cannot be taken whole changes nothing.
+    #[test]
+    fn a_failed_import_changes_nothing() {
+        use std::io::Write;
+        let s = test_state("half");
+        fs::write(s.data.join("portbox.json"), r#"{"theme":"Cobalt"}"#).unwrap();
+        fs::create_dir_all(s.data.join("titlescreens").join("nes")).unwrap();
+        fs::write(s.data.join("titlescreens").join("nes").join("a.png"), b"a").unwrap();
+        let from = s.data.join("x.zip");
+        let mut z = zip::ZipWriter::new(fs::File::create(&from).unwrap());
+        let o = zip::write::SimpleFileOptions::default();
+        // A file and a folder of one name: the second cannot be written.
+        for (n, b) in [("portbox.json", "{}"), ("titlescreens/nes", "x"), ("titlescreens/nes/b.png", "b")] {
+            z.start_file(n, o).unwrap();
+            z.write_all(b.as_bytes()).unwrap();
+        }
+        z.finish().unwrap();
+        assert!(read_import(&s.data, &from).is_err());
+        assert!(fs::read_to_string(s.data.join("portbox.json")).unwrap().contains("Cobalt"));
+        assert!(s.data.join("titlescreens").join("nes").join("a.png").is_file());
+        assert!(!s.data.join("import.part").exists());
+        let _ = fs::remove_dir_all(&s.data);
+    }
+
+    /// All Games, collections and given names among the tabs.
+    #[test]
+    fn tabs_of_ones_own() {
+        let s = test_state("tabs");
+        let pc = |n: &str| PcGame { exe: format!("X:\\{n}\\{n}.exe"), title: n.into(), ..Default::default() };
+        s.save_config(&Config { pc_games: vec![pc("a"), pc("b")], ..Default::default() }).unwrap();
+        let tabs = || library(&s).unwrap().machines.into_iter().map(|m| (m.id, m.name, m.count)).collect::<Vec<_>>();
+        let id = |n: &str| format!("pc/{}", pc_key(&format!("X:\\{n}\\{n}.exe")));
+        let t = |a: &str, b: &str, n: usize| (a.to_string(), b.to_string(), n);
+        assert_eq!(tabs(), [t("pc", "PC Ports", 2)], "one category is all games already");
+        set_platform(&s, id("a"), String::new(), Some("Coin Op".into())).unwrap();
+        collect(&s, "To finish", &HashSet::from([id("a"), id("b")]), true).unwrap();
+        collect(&s, "to finish", &HashSet::from([id("b")]), false).unwrap();
+        assert_eq!(tabs(), [t("*all", "All Games", 2), t("coinop", "Coin Op", 1), t("pc", "PC Ports", 1), t("*c:To finish", "To finish", 1)]);
+        rename_category(&s, "pc", "My PC").unwrap();
+        rename_category(&s, "*c:To finish", "Later").unwrap();
+        assert!(rename_category(&s, "coinop", "my pc").is_err(), "a name is one category's");
+        assert_eq!(tabs(), [t("*all", "All Games", 2), t("coinop", "Coin Op", 1), t("pc", "My PC", 1), t("*c:Later", "Later", 1)]);
+        // A game goes to a category by the name it was given.
+        set_platform(&s, id("a"), String::new(), Some("My PC".into())).unwrap();
+        assert_eq!(tabs(), [t("pc", "My PC", 2), t("*c:Later", "Later", 1)]);
+        rename_category(&s, "pc", "").unwrap();
+        let old = drop_collection(&s, "Later").unwrap();
+        assert_eq!(tabs(), [t("pc", "PC Ports", 2)]);
+        put_collections(&s, old).unwrap();
+        assert_eq!(tabs().len(), 2);
+        assert!(library(&s).unwrap().games.iter().all(|g| g.missing));
+        let _ = fs::remove_dir_all(&s.data);
     }
 
     /// A PC game moved to another tab shows the platform it was given, and a change to it shows too.
@@ -2958,17 +3251,29 @@ mod tests {
             assert_eq!(now(), some("3", "0"), "{family}");
             fs::remove_file(&settings).unwrap();
         }
-        first_settings(&settings, "pce").unwrap();
-        assert!(!settings.exists(), "other platforms' ports need nothing");
+        for family in ["pce", "genesis", "typex", "cv1000"] {
+            first_settings(&settings, family).unwrap();
+            assert!(!settings.exists(), "{family}: starts the same with a file as without");
+        }
+        // The other runners' windows are at 3, but at 2 when they find a file without a size.
+        for family in ["neogeo", "cps", "toaplan"] {
+            first_settings(&settings, family).unwrap();
+            assert_eq!(now(), [Some("3".to_string()), None], "{family}");
+            fs::remove_file(&settings).unwrap();
+        }
         let _ = fs::remove_dir_all(dir);
     }
 
     #[test]
     fn port_defaults_are_known() {
-        for (family, board, scale) in [("cps", "cps2", "3"), ("neogeo", "neogeo", "3"), ("pce", "pce", "3"), ("ajax", "ajax", "3"), ("typex", "typex", "2")] {
+        for (family, board, scale) in [("cps", "cps2", "3"), ("neogeo", "neogeo", "3"), ("pce", "pce", "3"), ("ajax", "ajax", "3"), ("typex", "typex", "2"),
+            ("genesis", "genesis", "2"), ("cv1000", "cv1000", "2"), ("model2", "model2", "2"), ("atomiswave", "atomiswave", "2"), ("globalvr", "globalvr", "2"), ("nes", "nes", "3")] {
             let d = port_defaults(family, board);
             assert_eq!(d["video"]["window_scale"], scale, "{family}");
             assert!(d["controller.states"].contains_key("save"), "{family}");
+            assert!(d["video"].contains_key("shader_mask") && d["input.p1"].keys().any(|k| k.starts_with("pad")), "{family}: shader and controls");
+            let turns = !matches!(family, "nes" | "snes" | "genesis" | "pce" | "model2");
+            assert_eq!(d["video"].contains_key("rotate"), turns, "{family}");
         }
     }
 
@@ -2994,6 +3299,7 @@ mod tests {
             }
         }
         assert_eq!(port_defaults("neogeo", "neogeo")["input.p1"]["pad.B2"], "button:0");
+        assert_eq!(["globalvr", "typex"].map(|f| port_defaults(f, f)["input.p1"]["deadzone"].clone()), ["12", "25"]);
         assert_eq!(port_defaults("snes", "snes")["input.p1"]["pad.B5"], "button:9");
         assert_eq!(port_defaults("cps", "cps3")["input.p1"]["pad.B1"], "button:0");
         for (family, board, want) in [("neogeo", "neogeo", ["0", "10", "60"]), ("cps", "cps2", ["0", "10", "60"]), ("typex", "typex", ["0", "10", "60"]),
