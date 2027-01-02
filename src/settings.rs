@@ -393,8 +393,9 @@ impl App {
                 }
             };
             if !a.lib.sure.is_empty() { histories(ui, a, &mut acts); }
-            heading(ui, "Ports folders", t);
-            for (i, f) in a.lib.folders.iter().enumerate() {
+            let lost = a.lib.folders.iter().filter(|f| !f.found).count();
+            let open = list_head(ui, t, &mut a.folded, "folders", "Ports folders", a.lib.folders.len(), (lost, "not found"));
+            for (i, f) in a.lib.folders.iter().enumerate().filter(|_| open) {
                 let tags = f.counts.iter().map(|(id, n)| format!("{n} {}", fam(id))).collect::<Vec<_>>();
                 let sub = if !f.found { "Not found" } else if f.counts.is_empty() { "No ports in it" } else { "" };
                 match list_row(ui, t, ("folder", i), &f.path, sub, !f.found, &tags, &[if f.found { (FOLDER, "Open") } else { (SEARCH, "Find it at its new place, and what lay beside it") }, (CLOSE, "Remove from PortBox (the folder stays)")], None) {
@@ -402,8 +403,13 @@ impl App {
                 }
             }
             if a.lib.folders.is_empty() { empty(ui, "None yet.", t); }
-            heading(ui, "Games added on their own", t);
-            for (i, path) in a.lib.added.iter().enumerate() {
+            let here: HashSet<String> = a.lib.games.iter().filter(|g| g.added).map(|g| g.dir.to_lowercase()).collect();
+            let lost = a.lib.added.iter().filter(|p| !here.contains(&p.to_lowercase())).count();
+            let open = list_head(ui, t, &mut a.folded, "added", "Games added on their own", a.lib.added.len(), (lost, "not found"));
+            // Those that are gone come first: they are what one looks for here.
+            let mut rows: Vec<_> = a.lib.added.iter().enumerate().filter(|_| open).collect();
+            rows.sort_by_key(|x| here.contains(&x.1.to_lowercase()));
+            for (i, path) in rows {
                 let g = a.lib.games.iter().find(|g| g.added && g.dir.eq_ignore_ascii_case(path));
                 let tags = g.map(|g| vec![g.family_name.clone()]).unwrap_or_default();
                 if list_row(ui, t, ("added", i), g.map_or(path, |g| &g.title), if g.is_some() { path } else { "Not found" }, g.is_none(), &tags, &[(CLOSE, "Remove from PortBox (the folder stays)")], None).is_some() {
@@ -411,16 +417,18 @@ impl App {
                 }
             }
             if a.lib.added.is_empty() { empty(ui, "None.", t); }
-            heading(ui, "Removed from PortBox", t);
-            for (i, path) in a.lib.removed.iter().enumerate() {
+            let open = list_head(ui, t, &mut a.folded, "removed", "Removed from PortBox", a.lib.removed.len(), (0, ""));
+            for (i, path) in a.lib.removed.iter().enumerate().filter(|_| open) {
                 let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
                 if list_row(ui, t, ("removed", i), name, path, false, &[], &[], Some("Restore")).is_some() { acts.push(Act::Restore(path.clone())); }
             }
             if a.lib.removed.is_empty() { empty(ui, "None. A game removed with its gear panel's Remove from PortBox is listed here.", t); }
-            heading(ui, "PC games", t);
-            let mut none = true;
-            for g in a.lib.games.iter().filter(|g| g.family == "pc") {
-                none = false;
+            let pc = || a.lib.games.iter().filter(|g| g.family == "pc");
+            let n = pc().count();
+            let open = list_head(ui, t, &mut a.folded, "pc", "PC games", n, (pc().filter(|g| g.missing).count(), "missing"));
+            let mut rows: Vec<_> = pc().filter(|_| open).collect();
+            rows.sort_by_key(|g| !g.missing);
+            for g in rows {
                 let gone = if g.missing { vec!["Missing".to_string()] } else { vec![] };
                 let x = (CLOSE, "Remove from PortBox (the program stays)");
                 let icons = if g.missing { vec![(SEARCH, "Find it…"), x] } else { vec![x] };
@@ -428,7 +436,7 @@ impl App {
                     Some(0) if g.missing => acts.push(Act::FindPc(g.id.clone())), Some(_) => acts.push(Act::RemovePc(g.id.clone())), None => {}
                 }
             }
-            if none { empty(ui, "None. Add any game's program or shortcut: it goes to the PC Ports category.", t); }
+            if n == 0 { empty(ui, "None. Add any game's program or shortcut: it goes to the PC Ports category.", t); }
             if a.lib.sure.is_empty() { histories(ui, a, &mut acts); }
             heading(ui, "Data", t);
             if list_row(ui, t, ("data", 0), &a.lib.data_dir, "global.ini, favorites and play times, title screens you chose", false, &[], &[], Some("Open")).is_some() { acts.push(Act::OpenData); }
@@ -802,6 +810,33 @@ fn heading(ui: &mut Ui, s: &str, t: Theme) {
     let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
     text(ui.painter(), pos2(b.left() + 22.0, b.bottom() - 6.0), Align2::LEFT_BOTTOM, &s.to_uppercase(), HEAD, 12.0, 1.8, t.text3, b.width());
 }
+/// A list longer than this starts folded.
+const LONG: usize = 12;
+/// Whether a list is folded: as the player left it, or else when it is long.
+fn list_shut(folded: &HashSet<String>, id: &str, n: usize) -> bool {
+    folded.contains(&format!("list-{id}")) || n > LONG && !folded.contains(&format!("list-{id}-open"))
+}
+fn fold_list(folded: &mut HashSet<String>, id: &str, shut: bool) {
+    let (mine, other) = (format!("list-{id}"), format!("list-{id}-open"));
+    let (add, drop) = if shut { (mine, other) } else { (other, mine) };
+    folded.remove(&drop);
+    folded.insert(add);
+}
+/// The heading of a list, with how many are in it and how many of those are gone; a click folds the list. Gives whether it is open.
+fn list_head(ui: &mut Ui, t: Theme, folded: &mut HashSet<String>, id: &str, title: &str, n: usize, (lost, what): (usize, &str)) -> bool {
+    if n == 0 { heading(ui, title, t); return true; }
+    let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
+    let q = ui.interact(b, Id::unique(("list", id)), press(ui)).on_hover_cursor(CursorIcon::PointingHand);
+    ring(ui, ui.painter(), t, &q, b.shrink2(vec2(8.0, 4.0)));
+    if q.clicked() { let shut = list_shut(folded, id, n); fold_list(folded, id, !shut); }
+    let shut = list_shut(folded, id, n);
+    let (p, y) = (ui.painter(), b.bottom() - 6.0);
+    let e = text(p, pos2(b.left() + 22.0, y), Align2::LEFT_BOTTOM, &title.to_uppercase(), HEAD, 12.0, 1.8, if q.hovered() { Color32::WHITE } else { t.text3 }, b.width() - 200.0);
+    let e = text(p, pos2(e.right() + 10.0, y), Align2::LEFT_BOTTOM, &n.to_string(), HEAD, 12.0, 0.5, t.text2, 60.0);
+    if lost > 0 { text(p, pos2(e.right() + 10.0, y), Align2::LEFT_BOTTOM, &format!("{lost} {what}"), UI, 12.0, 0.0, t.accent, 120.0); }
+    icon(p, if shut { RIGHT } else { DOWN }, pos2(b.right() - 30.0, b.bottom() - 13.0), 18.0, if q.hovered() { Color32::WHITE } else { t.text3 });
+    !shut
+}
 fn empty(ui: &mut Ui, s: &str, t: Theme) {
     let (b, _) = ui.allocate_exact_size(vec2(ui.available_width(), 40.0), Sense::hover());
     text(ui.painter(), b.left_center() + vec2(22.0, 0.0), Align2::LEFT_CENTER, s, UI, 12.5, 0.0, t.text3, b.width() - 44.0);
@@ -898,5 +933,18 @@ mod tests {
         // Cards folded before keep folded, wherever their ports are now.
         let old = ["card-coinop-toaplan-display", "card-nes-audio", "card-all-display", "card-intro"].map(String::from);
         assert_eq!(folded_ids(old, &secs), ["card-toaplan-display", "card-nes-audio", "card-all-display", "card-intro"].map(String::from).into());
+    }
+
+    #[test]
+    fn long_lists_start_folded() {
+        let mut f = HashSet::new();
+        assert!(!list_shut(&f, "pc", LONG) && list_shut(&f, "pc", LONG + 1));
+        // Opened by the player it stays open however long it gets, and folded, folded however short.
+        fold_list(&mut f, "pc", false);
+        assert!(!list_shut(&f, "pc", 500) && list_shut(&f, "added", 500));
+        fold_list(&mut f, "pc", true);
+        assert!(list_shut(&f, "pc", 1) && f.len() == 1);
+        // It is kept with the folded cards.
+        assert_eq!(folded_ids(f.clone(), &[]), f);
     }
 }

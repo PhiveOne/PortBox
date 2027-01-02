@@ -10,4 +10,3 @@ Gone through on 1 Jan 2027; what is left is what needs something from outside, o
   `tools/make_meta.py` from a list whose licence allows it. Until then the *No details* filter and the pencil do it by hand.
 - **Settings per category.** A moved port keeps its platform's settings. If different ones are ever wanted, a `[tab:pc/...]` scope
   between the platform and the game in `global_for` would do it without breaking old files. *Copy to other games…* covers most of it.
-- **Long lists in Ports & Games.** Every game added on its own has a row, which can be hundreds. Fold each list, or give it a search.

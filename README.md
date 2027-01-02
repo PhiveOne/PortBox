@@ -48,6 +48,8 @@ Without Node, the one inside Visual Studio Code writes the same file: set `$env:
 - **Ports folders** (Settings › Ports & Games, or the + button, or drop folders on the window): a recompiler project,
   its `.local\ports`, a folder of ports, or a folder of platform folders of ports. Each game goes to its category on its
   own. On first start PortBox lists the `.local\ports` of every project beside it.
+  The lists on that card fold with a click on their heading, and stay as you leave them; one of more than 12 starts folded. What is not found or
+  missing is counted beside the heading, and comes first in the list.
 - **A single game** can be added the same way. Both layouts work: the recompiler's (`<Title>\b\Release\*Port.exe`,
   `<Title>\Release\*Port.exe`) and the one `Clean-Ports.ps1` leaves (`<Title>\*Port.exe` with board.pack and the DLLs).
 - **PortBox and its games copied to another computer, or games moved:** drop them on the window again. A PC game that is no
